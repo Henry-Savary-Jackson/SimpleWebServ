@@ -142,7 +142,7 @@ int encodeCookies(HTTPResponse *response)
         char *cookieValue;
         Cookie *cookie = entry->value;
         encodeCookie(cookie, &cookieValue);
-        setHeader(response, COOKIE_SERVER_HEADER_NAME, cookieValue);
+        addHeader(response, COOKIE_SERVER_HEADER_NAME, cookieValue);
     }
     return 0;
 }

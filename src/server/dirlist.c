@@ -9,18 +9,42 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <libgen.h>
 #include <unistd.h>
 #include <time.h>
+
+int createFileLine(char * path , char out[PATH_MAX], int* count ){
+    struct stat file_stat ;
+    int result = stat(path,&file_stat );
+    if (result){
+        return -2;
+    }
+
+    struct timespec time =file_stat.st_mtim;
+    long time_mod = file_stat.st_mtim.tv_sec;
+    bool isDir = (bool) S_ISDIR(file_stat.st_mode);
+
+    char* mimetype = isDir? "DIR": getMimeTypeForFile(path);
+    char * filename= basename(path);
+    *count = snprintf(out, PATH_MAX, "%s:%ld:%s\n",mimetype, time_mod, filename);
+    if (*count >= PATH_MAX){
+        *count = PATH_MAX -1;
+        return -1;
+    }
+    return 0 ;
+}
 
 int listDir(char* path, GrowingBuffer* outputBuffer ){
     DIR* dir = opendir(path);
     if (!dir){
         return errno;
     }
-    int dirPathLen = strlen(path);
+    int dirPathLen = (int)strlen(path);
     struct dirent* entry;
     char entry_path[PATH_MAX];
     strcpy(entry_path, path);
+
+    char line[PATH_MAX];
 
     while ((entry = readdir(dir))){
         if (!strcmp (entry->d_name, ".") || !strcmp(entry->d_name, "..")){
@@ -30,19 +54,8 @@ int listDir(char* path, GrowingBuffer* outputBuffer ){
         entry_path[dirPathLen] = 0;
         strcat(entry_path, PATH_SEP_STR);
         strcat(entry_path, entry->d_name);
-
-        char* mimetype = isDir? "DIR": getMimeTypeForFile(entry_path);
-
-        struct stat filestat;
-        int result = stat((const char*)entry_path, &filestat);
-        if (result){
-            return -1;
-        }
-        long time_mod = filestat.st_mtim.tv_sec;
-
-        char line[PATH_MAX];
-        int count_chars = snprintf(line, PATH_MAX, "%s:%ld:%s\n",mimetype, time_mod, entry->d_name);
-        count_chars = count_chars >= PATH_MAX ? PATH_MAX-1 : count_chars;
+        int count_chars = 0;
+        createFileLine(entry_path,  line, &count_chars );
         appendGrowingBuffer(outputBuffer, line, count_chars );
     }
     return 0;

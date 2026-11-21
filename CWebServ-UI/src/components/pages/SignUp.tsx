@@ -1,4 +1,4 @@
-import { Link, useLocation } from "react-router";
+import { Link, useLocation } from "react-router-dom";
 import { signUp } from "../../utils/RequestUtils";
 import { Button, Form, FormLabel } from "react-bootstrap";
 import { useCookies } from "react-cookie"
@@ -12,7 +12,7 @@ function SignUp() {
     let [password, setPassword] = useState("")
     let [passwordCheck, setPasswordCheck] = useState("")
     let [error, setError] = useState("")
-    let csrf = useContext(CSRFContext)
+    let csrf = useContext<string>(CSRFContext)
     const navigate = useNavigate()
 
 

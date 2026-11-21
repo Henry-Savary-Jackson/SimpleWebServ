@@ -199,6 +199,7 @@ int checkHTTPMethod(Route *route, HTTPRequest *request)
 
 void handleConnection(int connfd, Server *server)
 {
+    CORSArgs cors ={false,"*"};
     bool keepAlive = true;
     while (keepAlive)
     {
@@ -214,6 +215,9 @@ void handleConnection(int connfd, Server *server)
         HTTPStream inStream;
         initHTTPStream(&inStream, connfd);
         request.inputStream = &inStream;
+
+        // use the default CORS config for any errors before finding a route
+        handleCors(&cors, &response);
 
         int result = scanFirstLine(&request);
         if (result == -1)
@@ -241,6 +245,10 @@ void handleConnection(int connfd, Server *server)
         Route *route = NULL;
         int resultMatch =  longestPrefixMatch(&server->router, &request, &route );
 
+        if (route != NULL){
+            // if a route has been found ,use the route CORS config
+           handleCors(&route->cors, &response);
+        }
         // if there was a match, but the methods do not match, send a 405
         switch (resultMatch){
             case -1:

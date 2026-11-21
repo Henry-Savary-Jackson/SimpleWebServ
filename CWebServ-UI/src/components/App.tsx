@@ -1,5 +1,5 @@
 import { CSRFContext, CSRFProvider } from "../providers/CSRFProvider"
-import { Route, MemoryRouter } from "react-router-dom"
+import { Route, MemoryRouter, Routes } from "react-router-dom"
 import Login from "./pages/Login"
 import SignUp from "./pages/SignUp"
 import { useCookies } from "react-cookie"
@@ -23,11 +23,14 @@ export default function App() {
         <CSRFProvider>
             <FileTreeProvider>
                 <AddFileModalProvider>
-                    <Route element={<Login />} path="/login" />
-                    <Route element={<SignUp />} path="/signup" />
-                    <Route index={undefined} element={<ProtectedRoute isAuthenticated={cookies.username} />} path="/main">
-                        <DirectoryManager username={cookies.username} />
-                    </Route>
+                    <Routes>
+                        <Route element={<Login />} path="/login" />
+                        <Route element={<SignUp />} path="/signup" />
+                        <Route element={<ProtectedRoute isAuthenticated={cookies.username} />} path="/">
+                            <Route element={<DirectoryManager username={cookies.username} />} path="/main"
+                            />
+                        </Route>
+                    </Routes>
                 </AddFileModalProvider>
             </FileTreeProvider>
         </CSRFProvider>

@@ -5,6 +5,7 @@ export var backend_url = "http://localhost:8000"
 
 axios.defaults.httpVersion = 1;
 axios.defaults.decompress = true;
+axios.defaults.baseURL = backend_url
 
 export interface FileData {
     file_name: string
@@ -39,7 +40,7 @@ export async function signUp(username:string, password:string, csrf:string) {
 }
 
 export async function postFile(path:string, file_name:string, file_blob:ArrayBuffer, csrf:string): Promise<FileData> {
-    let response = await axios.post(`${path}/${file_name}`, file_blob, { withCredentials: true })
+    let response = await axios.post(`${path}/${file_name}`, file_blob, { withCredentials: true})
     return convertLineToFileData(response.data)
 }
 

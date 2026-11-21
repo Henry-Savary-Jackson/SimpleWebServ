@@ -21,6 +21,8 @@
 #define ACCEPT_RANGE_HEADER_NAME "Accept-Range"
 #define RANGE_HEADER_NAME "Range"
 #define CONTENT_RANGE_HEADER_NAME "Content-Range"
+#define ACCESS_CONTROL_CORS_HEADER_NAME "Access-Control-Allow-Origin"
+#define ACCESS_CONTROL_CRED_CORS_HEADER_NAME "Access-Control-Allow-Credentials"
 
 // method
 #define HTTP_METHOD_GET "GET"
@@ -40,7 +42,7 @@ enum http_method
     DELETE = 3,
     HEAD = 4,
     OPTIONS = 5,
-    UNKNOWN_METHOD = 6
+    UNKNOWN_METHOD = 6,
 };
 
 extern const char *http_method_arr[HTTP_NUM_SUPPORTED_METHODS + 1];
@@ -225,8 +227,10 @@ void setRequest(HTTPResponse *resp, HTTPRequest *resq);
 char *getValueDict(CC_HashTable *dict, char *key);
 CC_Deque *getValuesDict(CC_HashTable *dict, char *key);
 void putKVDict(CC_HashTable *dict, char *key, char *value);
+void addKVDict(CC_HashTable *dict, char *key, char *value);
 
 #define setHeader(r, k, v) putKVDict((r)->headers, k, v)
+#define addHeader(r, k, v) addKVDict((r)->headers, k, v)
 #define getHeader(r, k) getValueDict((r)->headers, k)
 #define getHeaderValues(r, k) getValuesDict((r)->headers, k)
 

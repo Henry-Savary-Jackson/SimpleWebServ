@@ -197,12 +197,18 @@ Route getAdminPageRoute(AuthHandler *authHandler)
 
 void addAuthenticationHandler(Server* server, AuthHandler *authHandler)
 {
+    CORSArgs cors = (CORSArgs){true, "http://localhost:5173"}; // todo fix this with config
 
     Route route = getLoginRoute(authHandler);
+    route.cors = cors;
     addRoute(&server->router, &route);
+
     route = getSignUpRoute(authHandler);
+    route.cors = cors;
     addRoute(&server->router, &route);
+
     route = getAdminPageRoute(authHandler);
+    route.cors = cors;
     addRoute(&server->router, &route);
 }
 

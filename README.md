@@ -14,6 +14,7 @@ A simple web server made (mostly, with the help of some libraries) from scratch 
 - [x] Upload and remove files from webroot
 - [x] Authentication and authorization architecture for uploading files to webroot
 - [x] CSRF protection for sign up, file modification forms and login forms
+- [ ] Support CORS
 - [ ] Storing users and permissions to SQLITE database
 - [ ] Using a basic config file for
     - [ ] admin username, password

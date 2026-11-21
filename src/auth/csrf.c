@@ -40,6 +40,7 @@ Route getCSRFRoute(){
     initRoute(&route, path, &method, 1);
     route.handleCallback = csrfHandler;
     route.handlerObject = NULL;
+    route.cors =(CORSArgs){.allow_credentials=true, .origin="http://localhost:5173"}; // TODO Make config give the origin for each route
     return route;
 }
 

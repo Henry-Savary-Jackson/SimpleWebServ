@@ -338,6 +338,17 @@ int handlePOSTFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandl
         goto finish;
     }
 
+
+    int count  =  0;
+    char line [PATH_MAX];
+    ret = createFileLine(pathStr, line, &count);
+    if (ret <0 ){
+        makeServerError(response, "Failed to stat the file!");
+        goto finish;
+    }
+
+    setResponseBody(response, line, count);
+
 success:
     sendResponse(response, connfd);
 finish:
@@ -648,6 +659,7 @@ Route getPrivateFSHandlerObj(FileSystemHandler *fsHandler)
     initRoute(&route, fsHandler->pathPrefix, methods, sizeof(methods) / sizeof(enum http_method));
     route.handlerObject = fsHandler;
     route.handleCallback = FSHandlerCallbackPrivate;
+    route.cors = (CORSArgs){true, "*"};
     addFilterToChain(&route, csrfFilter, NULL);
     addFilterToChain(&route, authFilter, NULL);
     return route;

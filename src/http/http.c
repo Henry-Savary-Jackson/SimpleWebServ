@@ -356,17 +356,34 @@ CC_Deque *getValuesDict(CC_HashTable *dict, char *key)
     return deque;
 }
 
-void putKVDict(CC_HashTable *dict, char *key, char *value)
+void initKVValues(CC_Deque** values){
+    CC_DequeConf conf;
+    cc_deque_conf_init(&conf);
+    conf.mem_alloc = custom_alloc;
+    conf.mem_calloc = custom_calloc;
+    conf.mem_free = custom_free;
+    cc_deque_new_conf(&conf, values);
+}
+
+void putKVDict(CC_HashTable *dict, char *key, char *value){
+
+    CC_Deque *valueQueue = getValuesDict(dict, key);
+    if (valueQueue != NULL)
+    {
+        cc_deque_destroy(valueQueue);
+    }
+    initKVValues(&valueQueue);
+    cc_hashtable_add(dict, key, valueQueue);
+    key = custom_strdup(key);
+    cc_deque_add_last(valueQueue, custom_strdup(value));
+}
+
+void addKVDict(CC_HashTable *dict, char *key, char *value)
 {
     CC_Deque *valueQueue = getValuesDict(dict, key);
     if (valueQueue == NULL)
     {
-        CC_DequeConf conf;
-        cc_deque_conf_init(&conf);
-        conf.mem_alloc = custom_alloc;
-        conf.mem_calloc = custom_calloc;
-        conf.mem_free = custom_free;
-        cc_deque_new_conf(&conf, &valueQueue);
+        initKVValues(&valueQueue);
         key = custom_strdup(key);
         cc_hashtable_add(dict, key, valueQueue);
     }
@@ -382,4 +399,5 @@ int makeSuccessEmpty(HTTPResponse* response){
     response->contentLength = 0;
     response->body = NULL;
     response->contentType = "text/plain";
+    return 0;
 }

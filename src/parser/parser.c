@@ -112,7 +112,7 @@ int scanHeaders(HTTPRequest *request)
         sscanf(line, "%[^:]: ", key);
         strcpy(value, line + strlen(key) + strlen(": "));
 
-        setHeader(request, key, value);
+        addHeader(request, key, value);
     }
     return 0;
 }

@@ -59,3 +59,5 @@ int sessionIDFilter(HTTPRequest *request, HTTPResponse *response, int connfd, vo
 int csrfFilter(HTTPRequest *request, HTTPResponse *response, int connfd, void * args);
 char * generateSessionID();
 Route getCSRFRoute();
+
+void handleCors(CORSArgs* cors, HTTPResponse* response);

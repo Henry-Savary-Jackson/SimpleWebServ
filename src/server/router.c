@@ -126,4 +126,5 @@ void initRoute(Route *route, Path prefixPattern, enum http_method *supportedMeth
         *method_p = supportedMethods[i];
         cc_array_add(route->allowedMethods, method_p);
     }
+    route->cors = (CORSArgs){false, "*"};
 }

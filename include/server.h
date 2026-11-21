@@ -2,7 +2,6 @@
 
 #include "cc_array.h"
 #include "http.h"
-#include "memory/cc_dynamic_pool.h"
 #include "threadpool.h"
 #include <netinet/in.h>
 
@@ -47,6 +46,10 @@ typedef struct{
   enum http_encoding* acceptedEncodings;
 } FileSystemHandler ;
 
+typedef struct{
+    bool allow_credentials;
+    char* origin;
+} CORSArgs;
 
 typedef struct {
   int (*handleCallback)( HTTPRequest* request, HTTPResponse* response ,void* handlerObj, int connfd);
@@ -54,6 +57,7 @@ typedef struct {
   Path prefixPattern;
   CC_Array* filterChain;
   CC_Array* allowedMethods;
+  CORSArgs cors;
 }Route;
 
 
@@ -83,3 +87,4 @@ void freeRouter(Router* router);
 void initFileSystemHandler(FileSystemHandler* fsHandler, char * pathPrefix, char* webroot);
 void addFileSystemHandler(Router* router, FileSystemHandler* fsHandler);
 int handleDirectoryList(char * path, HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler, int connfd);
+int createFileLine(char * path , char out[PATH_MAX], int* count );

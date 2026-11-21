@@ -10,6 +10,6 @@ set(CMAKE_CXX_STANDARD_REQUIRED True)
 
 set(CMAKE_BUILD_TYPE Debug)
 
-add_library(auth STATIC auth.c authfilter.c authhandler.c csrf.c )
+add_library(auth STATIC auth.c authfilter.c authhandler.c csrf.c cors.c )
 target_include_directories( auth PUBLIC ../../include)
 target_include_directories( auth  PUBLIC ../../lib/collectc/src/include)
