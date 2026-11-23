@@ -373,8 +373,8 @@ void putKVDict(CC_HashTable *dict, char *key, char *value){
         cc_deque_destroy(valueQueue);
     }
     initKVValues(&valueQueue);
-    cc_hashtable_add(dict, key, valueQueue);
     key = custom_strdup(key);
+    cc_hashtable_add(dict, key, valueQueue);
     cc_deque_add_last(valueQueue, custom_strdup(value));
 }
 

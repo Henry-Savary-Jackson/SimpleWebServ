@@ -23,6 +23,9 @@
 #define CONTENT_RANGE_HEADER_NAME "Content-Range"
 #define ACCESS_CONTROL_CORS_HEADER_NAME "Access-Control-Allow-Origin"
 #define ACCESS_CONTROL_CRED_CORS_HEADER_NAME "Access-Control-Allow-Credentials"
+#define ACCESS_CONTROL_HEADERS_CORS_HEADER_NAME "Access-Control-Allow-Headers"
+#define REQUEST_CORS_HEADER_NAME "Access-Control-Request-Headers"
+#define OPTIONS_ALLOW_HEADER "Allow"
 
 // method
 #define HTTP_METHOD_GET "GET"
@@ -234,11 +237,11 @@ void addKVDict(CC_HashTable *dict, char *key, char *value);
 #define getHeader(r, k) getValueDict((r)->headers, k)
 #define getHeaderValues(r, k) getValuesDict((r)->headers, k)
 
-#define setQueryParam(r, k, v) putKVDict((r)->urlParams, k, v)
+#define setQueryParam(r, k, v) addKVDict((r)->urlParams, k, v)
 #define getQueryParam(r, k) getValueDict((r)->urlParams, k)
 #define getQueryParamValues(r, k) getValuesDict((r)->urlParams, k)
 
-#define setCookieRequest(r, k, v) putKVDict((r)->cookies, k, v)
+#define setCookieRequest(r, k, v) addKVDict((r)->cookies, k, v)
 #define getCookieRequest(r, k) getValueDict((r)->cookies, k)
 #define getCookieValuesRequest(r, k) getValuesDict((r)->cookies, k)
 

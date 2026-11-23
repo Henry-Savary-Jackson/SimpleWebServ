@@ -6,7 +6,6 @@ export var backend_url = "http://localhost:8000"
 axios.defaults.httpVersion = 1;
 axios.defaults.decompress = true;
 axios.defaults.baseURL = backend_url
-
 export interface FileData {
     file_name: string
     mimetype: string
@@ -21,21 +20,13 @@ export async function getCSRF() {
 }
 
 export async function login(username:string, password:string, csrf:string) {
-    let formdata = new URLSearchParams();
-    formdata.append("username", username);
-    formdata.append("password", password);
-    formdata.append("csrf", csrf);
 
-    let response = await axios.post("/login", formdata, { withCredentials: true });
+    let response = await axios.post("/login",null, { params:{username, password, csrf},withCredentials: true });
     return response.data;
 }
 export async function signUp(username:string, password:string, csrf:string) {
-    let formdata = new URLSearchParams();
-    formdata.append("username", username);
-    formdata.append("password", password);
-    formdata.append("csrf", csrf);
 
-    let response = await axios.post("/signup", formdata, { withCredentials: true });
+    let response = await axios.post("/signup", null, { params:{username,password, csrf}, withCredentials: true });
     return response.data;
 }
 

@@ -9,6 +9,7 @@
 #include <arpa/inet.h>
 #include <asm-generic/errno.h>
 #include <errno.h>
+#include <math.h>
 #include <parser.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -20,11 +21,14 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <threads.h>
+#include <time.h>
 #include <unistd.h>
 
 #define MAX_CONN 5
 
 thread_local Arena arena;
+thread_local Connection connection;
+thread_local Route* current_route = NULL;
 Arena glblArena;
 
 void *custom_alloc(size_t size)
@@ -46,17 +50,23 @@ char *custom_strdup(char *str)
     return arena_strdup(&arena, str);
 }
 
-void * glbl_custom_alloc(size_t size)  { return arena_alloc(&glblArena, size);};
-void * glbl_custom_calloc(size_t blocks, size_t size){
-    void * ptr = glbl_custom_alloc(blocks*size);
-    memset(ptr, 0, blocks*size);
+void *glbl_custom_alloc(size_t size)
+{
+    return arena_alloc(&glblArena, size);
+};
+void *glbl_custom_calloc(size_t blocks, size_t size)
+{
+    void *ptr = glbl_custom_alloc(blocks * size);
+    memset(ptr, 0, blocks * size);
     return ptr;
 };
 
-void glbl_custom_free(void*ptr){
+void glbl_custom_free(void *ptr)
+{
     arena_trim(&glblArena);
 }
-char * glbl_custom_strdup( char* str){
+char *glbl_custom_strdup(char *str)
+{
     return arena_strdup(&glblArena, str);
 }
 
@@ -81,6 +91,21 @@ void initServer(Server **server_p, char *host, char *name, char *webroot, int ma
     CC_HashTableConf conf;
     configureHTTPDictGlobal(&conf);
     cc_hashtable_new_conf(&conf, &sessionIDToCSRF);
+
+    initServerFilterChain(server);
+}
+
+void initServerFilterChain(Server *server)
+{
+    initRequestFilterChain(&server->filterChain);
+    CORSArgs* cors = glbl_custom_alloc(sizeof(CORSArgs));
+    *cors = (CORSArgs){false, "*"};
+    chainFilter(&server->filterChain,defaultCorsFilter , cors);
+    chainFilter(&server->filterChain,globalOptionsFilter , NULL);
+    chainFilter(&server->filterChain,routingFilter , &server->router);
+    chainFilter(&server->filterChain,routeCORSFilter , NULL);
+    chainFilter(&server->filterChain,optionsFilter , NULL);
+    chainFilter(&server->filterChain,enterRouteFilter , NULL);
 }
 
 void addFileSystemHandlerServer(Server *server, FileSystemHandler *handler)
@@ -182,6 +207,9 @@ void launch(Server *server)
 int checkHTTPMethod(Route *route, HTTPRequest *request)
 {
 
+    if (request->method == OPTIONS){
+        return 0;
+    }
     CC_ArrayIter iter;
     cc_array_iter_init(&iter, route->allowedMethods);
 
@@ -197,14 +225,102 @@ int checkHTTPMethod(Route *route, HTTPRequest *request)
     return -1;
 }
 
+enum http_handler_result routingFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter)
+{
+    RequestFilter *filter = currentFilter;
+    Router *router = filter->args;
+
+    current_route = NULL;
+    int resultMatch = longestPrefixMatch(router, request, &current_route);
+
+
+    switch (resultMatch)
+    {
+    case -1:
+        makeNotFound(response, "No request handler found!");
+        return HTTP_ERROR;
+    case -2:
+        makeMethodNotSupported(response, "Method not supported for endpoint!");
+        setAllowHeader(response, current_route);
+        return HTTP_ERROR;
+    default:
+        break;
+    }
+    assert(current_route != NULL);
+
+
+    enum http_handler_result result_rest = doNextFilter(filter, request, response);
+    if (result_rest != SUCCESSFUL)
+    {
+        return result_rest;
+    }
+    return result_rest;
+}
+
+enum http_handler_result enterRouteFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter)
+{
+    assert(current_route != NULL);
+    if (current_route == NULL)
+    {
+        makeNotFound(response, "Route is null!");
+        return HTTP_ERROR;
+    }
+    return handleRequestRouter(current_route, request, response);
+}
+
+enum http_handler_result prepareRequest(HTTPRequest *request, HTTPResponse *response, Server *server)
+{
+    int result = scanFirstLine(request);
+    if (result == -1)
+    {
+        makeBadRequest(response, "Failed to read first line!");
+        return FIRST_LINE_ERROR;
+    }
+
+    result = scanHeaders(request);
+
+    if (result == -1)
+    {
+        makeBadRequest(response, "Failed to read headers!");
+        return HEADER_ERROR;
+    }
+
+    setRequest(response, request);
+
+    result = prepareHTTPRequestMetadata(request, response);
+    if (result < 0)
+    {
+        makeBadRequest(response, "Failed to parse metadata!");
+        return METADATA_ERROR;
+    }
+
+    result = transferCodingFilter(request, response, NULL);
+    if (result < 0)
+    {
+        makeBadRequest(response, "Failed to scan body!");
+        return SCAN_BODY_ERROR;
+    }
+
+    result = encodingFilter(request, response, NULL);
+    if (result < 0)
+    {
+        makeBadRequest(response, "Failed to decompress body!");
+        return SCAN_BODY_ERROR;
+    }
+
+    return SUCCESSFUL;
+}
+
+
 void handleConnection(int connfd, Server *server)
 {
-    CORSArgs cors ={false,"*"};
     bool keepAlive = true;
+    connection.connfd = connfd;
     while (keepAlive)
     {
-        // reset current use
+        // reset current user
         memset(&current_user, 0, sizeof(current_user));
+        current_route = NULL;
 
         HTTPRequest request;
         initHTTPRequest(&request);
@@ -216,69 +332,21 @@ void handleConnection(int connfd, Server *server)
         initHTTPStream(&inStream, connfd);
         request.inputStream = &inStream;
 
-        // use the default CORS config for any errors before finding a route
-        handleCors(&cors, &response);
 
-        int result = scanFirstLine(&request);
-        if (result == -1)
+        enum http_handler_result handler_result = prepareRequest(&request, &response, server);
+        if (handler_result != SUCCESSFUL)
         {
-            makeBadRequest(&response, "Failed to read first line!");
-            goto send_error_resp;
+            goto send_resp;
         }
 
-        result = scanHeaders(&request);
+        enum http_handler_result fc_result = passRequestToFilterChain(&server->filterChain, &request, &response);
 
-        if (result == -1)
-        {
-            makeBadRequest(&response, "Failed to read headers!");
-            goto send_error_resp;
-        }
-
-        setRequest(&response, &request);
-
-        result = prepareHTTPRequestMetadata(&request, &response);
-        if (result <0 ){
-            goto send_error_resp;
-        }
-
-        // choose a request handler that matches the url endpoint the most
-        Route *route = NULL;
-        int resultMatch =  longestPrefixMatch(&server->router, &request, &route );
-
-        if (route != NULL){
-            // if a route has been found ,use the route CORS config
-           handleCors(&route->cors, &response);
-        }
-        // if there was a match, but the methods do not match, send a 405
-        switch (resultMatch){
-            case -1:
-                makeNotFound(&response, "No request handler found!");
-                goto send_error_resp;
-            case -2:
-                makeMethodNotSupported(&response, "Method not supported for endpoint!");
-                goto send_error_resp;
-            default:
-                break;
-        }
-
-        // if a handler is found call the handler function that will decide how to mofidy the request
-        // and send data back via TCP to the client
-        int resultChain = handleRequestRouter(route, &request, &response, connfd) ;
-        if (resultChain)
-        {
-            goto send_error_resp;
-        }
-
-    // free the http request and the associated meory in the arena
-    // no need to deallocate, keep the meory for future requests
+    send_resp:
+        sendResponse(&response, connfd);
     free_code:
         freeHTTPRequest(&request);
         freeHTTPResponse(&response);
         arena_reset(&arena);
-        continue;
-    send_error_resp:
-        sendResponse(&response, connfd);
-        goto free_code;
     }
 }
 

@@ -10,7 +10,7 @@
 #include <sys/types.h>
 #include <uuid/uuid.h>
 
-int csrfHandler(HTTPRequest *request, HTTPResponse *response, void *handler, int connfd){
+int csrfHandler(HTTPRequest *request, HTTPResponse *response, void *handler){
     AuthHandler* authHandler = handler;
 
     char * sessionID = current_user.sessionID;
@@ -22,7 +22,7 @@ int csrfHandler(HTTPRequest *request, HTTPResponse *response, void *handler, int
 
 send_resp:
     setResponseBody(response, csrfToken, AUTH_CSRF_TOKEN_SIZE-1);
-    sendResponse(response,  connfd);
+    sendResponse(response,  connection.connfd);
 
     return 0;
 
@@ -38,13 +38,13 @@ Route getCSRFRoute(){
     stringToPath(&path, "/csrf");
     enum http_method method = GET;
     initRoute(&route, path, &method, 1);
-    route.handleCallback = csrfHandler;
+    route.handle = csrfHandler;
     route.handlerObject = NULL;
     route.cors =(CORSArgs){.allow_credentials=true, .origin="http://localhost:5173"}; // TODO Make config give the origin for each route
     return route;
 }
 
-int csrfFilter(HTTPRequest* request, HTTPResponse * response, int connfd, void * args){
+enum http_handler_result csrfFilter(HTTPRequest* request, HTTPResponse * response,  void * filter){
     // try query paramso
     char * givenCSRF = getQueryParam(request, AUTH_CSRF_FORM_TOKEN_NAME);
     if (givenCSRF){
@@ -66,11 +66,11 @@ check_csrf:
     if (!trueCSRF || strcmp(trueCSRF, givenCSRF) != 0 ){
         goto error;
     }
-    return 0;
+    return doNextFilter((RequestFilter*)filter, request, response);
 
 error:
     response->statusCode = HTTP_FORBIDDEN;
-    return -1;
+    return HTTP_ERROR;
 }
 char *getCSRFForSession(char *sessionId){
 

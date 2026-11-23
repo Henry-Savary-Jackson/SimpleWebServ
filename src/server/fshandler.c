@@ -612,30 +612,30 @@ void replacePrefixWithWebroot(HTTPRequest *request, FileSystemHandler *fsHandler
 }
 
 
-int FSHandlerCallbackPublic(HTTPRequest *request, HTTPResponse *response, void *handler, int connfd)
+int FSHandlerCallbackPublic(HTTPRequest *request, HTTPResponse *response, void *handler)
 {
     replacePrefixWithWebroot(request, handler);
     switch (request->method)
     {
     case GET:
-        return handleGETFile(request, response, handler, connfd);
+        return handleGETFile(request, response, handler, connection.connfd);
     case HEAD:
-        return handleHEADFile(request, response, handler, connfd);
+        return handleHEADFile(request, response, handler, connection.connfd);
     default:
         makeMethodNotSupported(response, NULL);
         break;
     }
     return -1;
 }
-int FSHandlerCallbackPrivate(HTTPRequest *request, HTTPResponse *response, void *handler, int connfd)
+int FSHandlerCallbackPrivate(HTTPRequest *request, HTTPResponse *response, void *handler)
 {
     replacePrefixWithWebroot(request, handler);
     switch (request->method)
     {
     case DELETE:
-        return handleDELETEFile(request, response, handler, connfd);
+        return handleDELETEFile(request, response, handler, connection.connfd);
     case POST:
-        return handlePOSTFile(request, response, handler, connfd);
+        return handlePOSTFile(request, response, handler, connection.connfd);
     default:
         response->statusCode = HTTP_METHOD_UNSUPPORTED;
         return -1;
@@ -648,7 +648,7 @@ Route getPublicFSHandlerObj(FileSystemHandler *fsHandler)
     Route route;
     initRoute(&route, fsHandler->pathPrefix, methods, sizeof(methods) / sizeof(enum http_method));
     route.handlerObject = fsHandler;
-    route.handleCallback = FSHandlerCallbackPublic;
+    route.handle = FSHandlerCallbackPublic;
     return route;
 }
 
@@ -658,10 +658,10 @@ Route getPrivateFSHandlerObj(FileSystemHandler *fsHandler)
     Route route;
     initRoute(&route, fsHandler->pathPrefix, methods, sizeof(methods) / sizeof(enum http_method));
     route.handlerObject = fsHandler;
-    route.handleCallback = FSHandlerCallbackPrivate;
+    route.handle = FSHandlerCallbackPrivate;
     route.cors = (CORSArgs){true, "*"};
-    addFilterToChain(&route, csrfFilter, NULL);
-    addFilterToChain(&route, authFilter, NULL);
+    chainFilter(&route.filterChain, csrfFilter, NULL);
+    chainFilter(&route.filterChain, authFilter, NULL);
     return route;
 }
 

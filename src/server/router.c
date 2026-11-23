@@ -65,61 +65,33 @@ void freeRouter(Router *router)
     // cc_array_destroy(router->requestHandlers);
 }
 
-int handleRequestRouter(Route *route, HTTPRequest *request, HTTPResponse *response, int connfd)
+enum http_handler_result handleRequestRouter(Route *route, HTTPRequest *request, HTTPResponse *response)
 {
-
-
-    CC_ArrayIter iter;
-    cc_array_iter_init(&iter, route->filterChain);
-
-    struct {
-    int (*handle)(HTTPRequest *request, HTTPResponse *response, int connfd, void * args);
-    void * args;
-    }* filter;
-    enum cc_stat stat;
-    while ((stat = cc_array_iter_next(&iter, (void **)&filter)) != CC_ITER_END)
-    {
-        // if
-        if (stat != CC_OK)
-        {
-            return -1;
-        }
-        int result = filter->handle(request, response, connfd, filter->args);
-        //
-        if (result < 0)
-        {
-            return -2;
-        }
+    // pass to filter chain of route
+    enum http_handler_result result_fc = passRequestToFilterChain(&route->filterChain, request, response);
+    if (result_fc != SUCCESSFUL){
+        return result_fc;
     }
-    return route->handleCallback(request, response, route->handlerObject, connfd);
+    // then if successful, pass to servlet handler fo route
+    return route->handle(request, response, route->handlerObject);
 }
 
-void addFilterToChain(Route* route, int (*handle)(HTTPRequest *, HTTPResponse *, int , void * ), void* args){
-    struct {
-        int (*handle)(HTTPRequest *, HTTPResponse *, int , void * );
-        void* args;
-    } * filterObj = custom_alloc(sizeof(handle)+ sizeof(args));
-    filterObj->args = args;
-    filterObj->handle = handle;
-    cc_array_add(route->filterChain, filterObj);
-}
+
 
 void initRoute(Route *route, Path prefixPattern, enum http_method *supportedMethods, int numSupportedMethods)
 {
     route->prefixPattern = prefixPattern;
-    route->handleCallback = NULL;
+    route->handle = NULL;
     route->handlerObject = NULL;
     CC_ArrayConf conf;
     cc_array_conf_init(&conf);
     conf.mem_alloc = custom_alloc;
     conf.mem_calloc = custom_calloc;
     conf.mem_free = custom_free;
-    cc_array_new_conf(&conf, &route->filterChain);
     cc_array_new_conf(&conf, &route->allowedMethods);
 
-    addFilterToChain(route,transferCodingFilter, NULL);
-    addFilterToChain(route, encodingFilter, NULL);
-    addFilterToChain(route, sessionIDFilter, NULL);
+    initRequestFilterChain(&route->filterChain);
+    chainFilter(&route->filterChain, sessionIDFilter, NULL);
     for (int i = 0; i < numSupportedMethods; i++)
     {
         enum http_method *method_p = custom_alloc(sizeof(enum http_method));

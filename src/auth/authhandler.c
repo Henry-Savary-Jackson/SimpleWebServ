@@ -53,14 +53,14 @@ int readFile(char *path, HTTPRequest *request, HTTPResponse *response, void *han
 }
 
 
-int adminFormCallback(HTTPRequest *request, HTTPResponse *response, void *handler, int connfd)
+int adminFormCallback(HTTPRequest *request, HTTPResponse *response, void *handler)
 {
     AuthHandler *authHandler = handler;
-    return readFile(authHandler->adminHTMLLocation, request, response, handler, connfd);
+    return readFile(authHandler->adminHTMLLocation, request, response, handler, connection.connfd);
 }
 
 
-int loginHandlerCallback(HTTPRequest *request, HTTPResponse *response, void *handler, int connfd)
+int loginHandlerCallback(HTTPRequest *request, HTTPResponse *response, void *handler)
 {
     AuthHandler *authHandler = handler;
     char *username = getQueryParam(request, "username");
@@ -110,10 +110,10 @@ int loginHandlerCallback(HTTPRequest *request, HTTPResponse *response, void *han
     usernameCookie.httpOnly = false;
     setCookieResponse(response, &usernameCookie );
 
-    sendResponse(response,  connfd);
+    sendResponse(response,  connection.connfd);
     return 0;
 }
-int SignUpHandlerCallback(HTTPRequest *request, HTTPResponse *response, void *handler, int connfd)
+int SignUpHandlerCallback(HTTPRequest *request, HTTPResponse *response, void *handler)
 {
     AuthHandler *authHandler = handler;
     char *username = getQueryParam(request, "username");
@@ -145,7 +145,7 @@ int SignUpHandlerCallback(HTTPRequest *request, HTTPResponse *response, void *ha
     }
 
     makeSuccessEmpty(response);
-    sendResponse(response,  connfd);
+    sendResponse(response, connection.connfd);
 
     return 0;
 }
@@ -157,9 +157,10 @@ Route getLoginRoute(AuthHandler *authHandler)
     Path pathLogin;
     stringToPath(&pathLogin, authHandler->loginURI);
     initRoute(&route, pathLogin, &method, 1);
-    route.handleCallback = loginHandlerCallback;
+    route.handle = loginHandlerCallback;
     route.handlerObject = authHandler;
-    addFilterToChain(&route, csrfFilter, NULL);
+    route.cors =(CORSArgs){.allow_credentials=true, .origin="http://localhost:5173"}; // TODO Make config give the origin for each route
+    chainFilter(&route.filterChain, csrfFilter , NULL);
     return route;
 }
 
@@ -171,10 +172,11 @@ Route getSignUpRoute(AuthHandler *authHandler)
     Path pathLogin;
     stringToPath(&pathLogin, authHandler->signUpURI);
     initRoute(&route, pathLogin, &method, 1);
-    route.handleCallback = SignUpHandlerCallback;
+    route.handle = SignUpHandlerCallback;
     route.handlerObject = authHandler;
-    addFilterToChain(&route, csrfFilter, NULL);
-    addFilterToChain(&route, authFilter, NULL);
+    route.cors =(CORSArgs){.allow_credentials=true, .origin="http://localhost:5173"}; // TODO Make config give the origin for each route
+    chainFilter(&route.filterChain,csrfFilter , NULL);
+    chainFilter(&route.filterChain, authFilter, NULL);
     char * role = "admin";
     addRoleFilter(&route, &role, 1);
 
@@ -189,7 +191,7 @@ Route getAdminPageRoute(AuthHandler *authHandler)
     Path pathLogin;
     stringToPath(&pathLogin, authHandler->loginURI);
     initRoute(&route, pathLogin, &method, 1);
-    route.handleCallback = adminFormCallback;
+    route.handle = adminFormCallback;
     route.handlerObject = authHandler;
     return route;
 }

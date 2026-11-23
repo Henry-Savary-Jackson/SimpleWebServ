@@ -1,9 +1,11 @@
 #pragma once
 
 #include "cc_array.h"
+#include "cc_list.h"
 #include "http.h"
 #include "threadpool.h"
 #include <netinet/in.h>
+#include <threads.h>
 
 extern thread_local Arena arena ;
 
@@ -23,21 +25,11 @@ typedef struct
 }Router;
 
 
+typedef struct{
+  int connfd;
+} Connection; // thread_local
 
-typedef struct
-{
-    char *webroot;
-    char *name;
-    char *host;
-    int port;
-    int maxWorkers;
-    char *ipAddr;
-    struct sockaddr_in sock;
-    int socketfd;
-    ThreadPool pool;
-    Router router;
-}Server;
-
+extern thread_local Connection connection;
 
 
 typedef struct{
@@ -51,14 +43,77 @@ typedef struct{
     char* origin;
 } CORSArgs;
 
+enum http_handler_result{
+  FIRST_LINE_ERROR
+  ,HEADER_ERROR,
+  METADATA_ERROR,
+  SCAN_BODY_ERROR,
+  HTTP_ERROR,
+  SUCCESSFUL,
+};
+
+
+
+
+typedef enum http_handler_result (*filterChainHandle)(HTTPRequest * request, HTTPResponse * response , void* currentFilter   );
+
 typedef struct {
-  int (*handleCallback)( HTTPRequest* request, HTTPResponse* response ,void* handlerObj, int connfd);
+  filterChainHandle callback;
+  void * args;
+  void * next;
+} RequestFilter;
+
+typedef struct {
+  int size;
+  RequestFilter* head;
+  RequestFilter* tail;
+} RequestFilterChain;
+
+typedef int (*servletCallback)( HTTPRequest* request, HTTPResponse* response ,void* handlerObj);
+
+typedef struct {
+  servletCallback handle;
   void* handlerObject;
   Path prefixPattern;
-  CC_Array* filterChain;
   CC_Array* allowedMethods;
   CORSArgs cors;
+  RequestFilterChain filterChain; // custom filters specfic for each route
 }Route;
+
+typedef struct
+{
+    char *webroot;
+    char *name;
+    char *host;
+    int port;
+    int maxWorkers;
+    char *ipAddr;
+    struct sockaddr_in sock;
+    int socketfd;
+    RequestFilterChain filterChain;
+    ThreadPool pool;
+    Router router;
+}Server;
+
+
+
+extern thread_local Route* current_route;
+
+void initRequestFilter(RequestFilter* filter, filterChainHandle callback, void* args);
+void setNextRequestFilter(RequestFilter* filter, RequestFilter* next);
+
+void initRequestFilterChain(RequestFilterChain* filter);
+int chainFilter(RequestFilterChain* filterChain,filterChainHandle next, void* args);
+int chainFilters(RequestFilterChain* filterChain,filterChainHandle* filters,void** args, int n_filters);
+enum http_handler_result passRequestToFilterChain(RequestFilterChain* filterChain, HTTPRequest * request, HTTPResponse * response);
+enum http_handler_result doNextFilter(RequestFilter* filter, HTTPRequest * request, HTTPResponse * response);
+
+void initServerFilterChain(Server* server);
+enum http_handler_result routingFilter(HTTPRequest * request, HTTPResponse * response , void* currentFilter );
+enum http_handler_result enterRouteFilter(HTTPRequest * request, HTTPResponse * response , void* currentFilter );
+enum http_handler_result globalOptionsFilter(HTTPRequest * request, HTTPResponse * response , void* currentFilter );
+enum http_handler_result optionsFilter(HTTPRequest * request, HTTPResponse * response , void* currentFilter );
+enum http_handler_result setAllowHeader(HTTPResponse* response, Route* route);
 
 
 void initServer(Server** server_p, char* host, char* name, char* webroot , int maxWorkers);
@@ -73,7 +128,6 @@ void shutDownServer(Server* server);
 void initRouter(Router *router);
 void initRoute(Route* route, Path prefixPattern, enum http_method * supportedMethods, int numSupportedMethods);
 void addRoute(Router* router, Route* handler );
-void addFilterToChain(Route* route, int (*handle)(HTTPRequest *, HTTPResponse *, int , void * ), void* args);
 int longestPrefixMatch(Router* router, HTTPRequest* request, Route** chosenRoute);
 int checkHTTPMethod(Route *route, HTTPRequest *request);
 void addFileSystemHandlerServer(Server* server, FileSystemHandler* handler);
@@ -81,7 +135,7 @@ void addFileSystemHandlerServer(Server* server, FileSystemHandler* handler);
 Route getPublicFSHandlerObj(FileSystemHandler *fsHandler);
 Route getPrivateFSHandlerObj(FileSystemHandler *fsHandler);
 
-int handleRequestRouter(Route* route, HTTPRequest* request, HTTPResponse* response, int connfd);
+enum http_handler_result handleRequestRouter(Route* route, HTTPRequest* request, HTTPResponse* response);
 void freeRouter(Router* router);
 
 void initFileSystemHandler(FileSystemHandler* fsHandler, char * pathPrefix, char* webroot);

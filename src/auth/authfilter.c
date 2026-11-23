@@ -6,44 +6,47 @@
 #include <uuid/uuid.h>
 
 
-int authFilter(HTTPRequest *request, HTTPResponse *response, int connfd, void *args)
+enum http_handler_result authFilter(HTTPRequest *request, HTTPResponse *response,  void * filter)
 {
     char *authCookie = getCookieRequest(request, AUTH_COOKIE_REMEMBER_ME_NAME);
     if (authCookie == NULL)
     {
         // handle no cookie found response
         makeUnauthorized(response, "Remember-me cookie is missing!");
-        return -1;
+        return HTTP_ERROR;
     }
 
     int result = checkUserToken(&auth, authCookie);
     if (result)
     {
         makeUnauthorized(response, "Remember-me token is incorrect!");
-        return -2;
+        return HTTP_ERROR;
     }
 
-    return 0;
+    return doNextFilter((RequestFilter*) filter, request, response);
 }
 
-int roleFilter(HTTPRequest *request, HTTPResponse *response, int connfd, void *args)
+enum http_handler_result roleFilter(HTTPRequest *request, HTTPResponse *response, void* filter)
 {
+
+    RequestFilter * currentFilter = filter;
+
     struct
     {
         char **roles;
         int n_roles;
-    } *allowed_roles = args;
+    } *allowed_roles = currentFilter->args;
 
     for (int i = 0; i < allowed_roles->n_roles; i++)
     {
         if (!strcmp(current_user.role, allowed_roles->roles[i]))
         {
-            return 0;
+            return doNextFilter(currentFilter, request, response);
         }
     }
 
     makeForbidden(response, "User doesn't have the required role!");
-    return -1;
+    return HTTP_ERROR;
 }
 
 void addRoleFilter(Route* route,  char** roles, int n){
@@ -51,10 +54,10 @@ void addRoleFilter(Route* route,  char** roles, int n){
     obj->roles = (char**)glbl_custom_calloc(n, sizeof(char*));
     memcpy((void*)obj->roles, (void*)roles, sizeof(char*)*n);
     obj->n = n;
-    addFilterToChain(route, roleFilter, obj);
+    chainFilter(&route->filterChain,roleFilter, obj);
 }
 
-int sessionIDFilter(HTTPRequest *request, HTTPResponse *response, int connfd, void *args)
+enum http_handler_result sessionIDFilter(HTTPRequest *request, HTTPResponse *response,  void *filter)
 {
     char *sessionID = getCookieRequest(request, AUTH_COOKIE_SESSIONID_NAME);
 
@@ -66,5 +69,5 @@ int sessionIDFilter(HTTPRequest *request, HTTPResponse *response, int connfd, vo
         setCookieResponse(response, &cookie);
     }
     current_user.sessionID = sessionID;
-    return 0;
+    return doNextFilter(filter, request, response);
 }

@@ -134,8 +134,8 @@ ulong compressStream(z_streamp strm, bool isEOF);
 int inflateChunk(z_streamp strm, int outSize, char *outChunk);
 
 
-int transferCodingFilter(HTTPRequest *request, HTTPResponse *response, int connfd, void *args);
-int encodingFilter(HTTPRequest *request, HTTPResponse *response, int connfd, void *args);
+int transferCodingFilter(HTTPRequest *request, HTTPResponse *response,  void *args);
+int encodingFilter(HTTPRequest *request, HTTPResponse *response, void *args);
 
 int parseCookies(char *cookiesStr, HTTPRequest *request);
 int encodeCookies(HTTPResponse *response);

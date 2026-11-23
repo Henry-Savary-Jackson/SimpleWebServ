@@ -53,11 +53,13 @@ void initAuthHandler(AuthHandler *handler,
                      char *adminHTMLLocation);
 
 void addAuthenticationHandler(Server *server, AuthHandler *authHandler);
-int authFilter(HTTPRequest *request, HTTPResponse *response, int connfd, void* args);
+enum http_handler_result authFilter(HTTPRequest *request, HTTPResponse *response,  void* filter);
 void addRoleFilter(Route* route,  char** roles, int n);
-int sessionIDFilter(HTTPRequest *request, HTTPResponse *response, int connfd, void* args);
-int csrfFilter(HTTPRequest *request, HTTPResponse *response, int connfd, void * args);
+enum http_handler_result sessionIDFilter(HTTPRequest *request, HTTPResponse *response,  void* filter);
+enum http_handler_result csrfFilter(HTTPRequest *request, HTTPResponse *response,  void * filter);
+enum http_handler_result defaultCorsFilter(HTTPRequest *request, HTTPResponse *response,  void * filter);
+enum http_handler_result routeCORSFilter(HTTPRequest *request, HTTPResponse *response,  void * filter);
 char * generateSessionID();
 Route getCSRFRoute();
 
-void handleCors(CORSArgs* cors, HTTPResponse* response);
+void handleCors(CORSArgs* cors,HTTPRequest* request, HTTPResponse* response);

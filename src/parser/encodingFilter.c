@@ -131,7 +131,7 @@ int prepareHTTPRequestMetadata(HTTPRequest *request, HTTPResponse *response)
 }
 
 
-int transferCodingFilter(HTTPRequest *request, HTTPResponse *response, int connfd, void *args)
+int transferCodingFilter(HTTPRequest *request, HTTPResponse *response, void *args)
 {
     // handle transfer codings, such as chunked, gzip or compress etc... what ever is supported
 
@@ -163,7 +163,7 @@ int transferCodingFilter(HTTPRequest *request, HTTPResponse *response, int connf
 
 
 // it is assumed that the body has been hanlded by the transfer encoding already
-int encodingFilter(HTTPRequest *request, HTTPResponse *response, int connfd, void *args)
+int encodingFilter(HTTPRequest *request, HTTPResponse *response, void *args)
 {
 
     // handle content encoding of entire body
