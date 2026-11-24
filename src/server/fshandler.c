@@ -66,7 +66,7 @@ int handleNotFound(Path *fullPath, HTTPRequest *request, HTTPResponse *response,
     return -1;
 }
 
-int chooseContentType(char *path, HTTPRequest *request, HTTPResponse *response, int connfd)
+int chooseContentType(char *path, HTTPRequest *request, HTTPResponse *response)
 {
     // check if mimetype desire matches
     // check if
@@ -88,7 +88,6 @@ int chooseContentType(char *path, HTTPRequest *request, HTTPResponse *response, 
             response->contentType = "text/html";
             response->contentEncoding = IDENTITY_ENCODING;
             response->transferEncoding = IDENTITY_ENCODING;
-            sendResponse(response, connfd);
             return -1;
         }
         decodeRequestContentMimeType(chosenMimetype, &response->mediaType);
@@ -105,8 +104,8 @@ int chooseContentType(char *path, HTTPRequest *request, HTTPResponse *response, 
 int readChunksIntoFileDecompress(z_streamp strm,
                                  FILE *file,
                                  HTTPRequest *request,
-                                 FileSystemHandler *handler,
-                                 int connfd)
+                                 FileSystemHandler *handler
+                                 )
 {
     char *chunk = NULL;
     int chunkSize = 0;
@@ -140,7 +139,7 @@ int readChunksIntoFileDecompress(z_streamp strm,
 }
 
 
-int readChunksIntoFile(FILE *file, HTTPRequest *request, FileSystemHandler *handler, int connfd)
+int readChunksIntoFile(FILE *file, HTTPRequest *request, FileSystemHandler *handler)
 {
     char *chunk = NULL;
     int chunkSize = 0;
@@ -161,7 +160,7 @@ int readChunksIntoFile(FILE *file, HTTPRequest *request, FileSystemHandler *hand
     readTrailerSection(request->inputStream, NULL);
     return 1;
 }
-int handleChunkedTransferCoding(FILE *file, HTTPRequest *request, FileSystemHandler *handler, int connfd)
+int handleChunkedTransferCoding(FILE *file, HTTPRequest *request, FileSystemHandler *handler)
 {
     z_stream strm;
     int ret = 0;
@@ -182,28 +181,28 @@ int handleChunkedTransferCoding(FILE *file, HTTPRequest *request, FileSystemHand
         }
         break;
     default:
-        return readChunksIntoFile(file, request, handler, connfd);
+        return readChunksIntoFile(file, request, handler );
         // just normal
     }
-    return readChunksIntoFileDecompress(&strm, file, request, handler, connfd);
+    return readChunksIntoFileDecompress(&strm, file, request, handler);
 }
 
 int handleTransferCodingRequest(FILE *file,
                                 HTTPRequest *request,
                                 HTTPResponse *response,
-                                FileSystemHandler *handler,
-                                int connfd)
+                                FileSystemHandler *handler
+                                )
 {
     switch (request->transferEncoding)
     {
     case CHUNKED:
-        return handleChunkedTransferCoding(file, request, handler, connfd);
+        return handleChunkedTransferCoding(file, request, handler);
     default:
         return decompressBody(request, request->transferEncoding);
     }
 }
 
-int handleDELETEFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler, int connfd)
+int handleDELETEFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler)
 {
     int ret = 0;
     char pathStr[PATH_MAX];
@@ -228,13 +227,13 @@ int handleDELETEFile(HTTPRequest *request, HTTPResponse *response, FileSystemHan
     response->contentEncoding = IDENTITY_ENCODING;
     response->transferEncoding = IDENTITY_ENCODING;
 
-    sendResponse(response, connfd);
+    sendResponse(response, connection.connfd);
 end:
     return ret;
 }
 
 
-int handleRequestContentEncoding(HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler, int connfd)
+int handleRequestContentEncoding(HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler)
 {
     char *newBodyPtr = NULL;
     int newSize = 0;
@@ -265,7 +264,7 @@ int handleRequestContentEncoding(HTTPRequest *request, HTTPResponse *response, F
     return 0;
 }
 
-int handlePOSTFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler, int connfd)
+int handlePOSTFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler)
 {
     FILE *openedFile = NULL;
     Path *path = &request->uriPath;
@@ -299,7 +298,7 @@ int handlePOSTFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandl
         goto finish;
     }
 
-    ret = handleTransferCodingRequest(openedFile, request, response, handler, connfd);
+    ret = handleTransferCodingRequest(openedFile, request, response, handler);
 
     if (ret > 0)
     {
@@ -321,12 +320,12 @@ int handlePOSTFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandl
         goto finish;
     }
 
-    ret = handleRequestContentEncoding(request, response, handler, connfd);
+    ret = handleRequestContentEncoding(request, response, handler);
 
     if (ret)
     {
         makeBadRequest(response, "Failed with Content Encoding!");
-        goto success;
+        goto finish;
     }
     // if you didnt using chunked, then start writing the final body
     ret = writeToFile(openedFile, request->body, request->contentLength);
@@ -349,8 +348,6 @@ int handlePOSTFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandl
 
     setResponseBody(response, line, count);
 
-success:
-    sendResponse(response, connfd);
 finish:
     if (openedFile)
     {
@@ -411,7 +408,7 @@ int readFileIntoBody(FILE *file, HTTPResponse *response,  size_t size)
     return 0;
 }
 
-int handleHEADFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler, int connfd)
+int handleHEADFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler)
 {
 
     Path *path = &request->uriPath;
@@ -446,7 +443,6 @@ int handleHEADFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandl
     {
         response->contentLength = 0;
     }
-    sendResponse(response, connfd);
 
     return 0;
 }
@@ -494,7 +490,7 @@ int handleGETRanged(FILE *openedFile, struct stat * file_stat, HTTPRequest *requ
     return 0;
 }
 
-int handleGETFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler, int connfd)
+int handleGETFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler)
 {
 
 
@@ -521,7 +517,7 @@ int handleGETFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandle
                 char *valueList = getQueryParam(request, "list");
                 if (valueList)
                 {
-                    ret = handleDirectoryList(pathStr, request, response, handler, connfd);
+                    ret = handleDirectoryList(pathStr, request, response, handler);
                     goto closefile;
                 }
 
@@ -557,7 +553,7 @@ int handleGETFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandle
         goto error;
     }
 
-    if (chooseContentType(pathStr, request, response, connfd))
+    if (chooseContentType(pathStr, request, response))
     {
 
         ret = -1;
@@ -576,7 +572,7 @@ int handleGETFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandle
             goto error;
         }
 
-        goto send_resp;
+        goto closefile;
     }
 
     ret = readFileIntoBody(openedFile, response,  fstat.st_size );
@@ -586,8 +582,6 @@ int handleGETFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandle
         goto error;
     }
 
-send_resp:
-    sendResponse(response, connfd);
 
 closefile:
     if (openedFile)
@@ -618,9 +612,9 @@ int FSHandlerCallbackPublic(HTTPRequest *request, HTTPResponse *response, void *
     switch (request->method)
     {
     case GET:
-        return handleGETFile(request, response, handler, connection.connfd);
+        return handleGETFile(request, response, handler);
     case HEAD:
-        return handleHEADFile(request, response, handler, connection.connfd);
+        return handleHEADFile(request, response, handler);
     default:
         makeMethodNotSupported(response, NULL);
         break;
@@ -633,35 +627,42 @@ int FSHandlerCallbackPrivate(HTTPRequest *request, HTTPResponse *response, void 
     switch (request->method)
     {
     case DELETE:
-        return handleDELETEFile(request, response, handler, connection.connfd);
+        return handleDELETEFile(request, response, handler);
     case POST:
-        return handlePOSTFile(request, response, handler, connection.connfd);
+        return handlePOSTFile(request, response, handler);
     default:
         response->statusCode = HTTP_METHOD_UNSUPPORTED;
         return -1;
     }
 }
 
-Route getPublicFSHandlerObj(FileSystemHandler *fsHandler)
-{
-    enum http_method methods[2] = {GET, HEAD};
-    Route route;
-    initRoute(&route, fsHandler->pathPrefix, methods, sizeof(methods) / sizeof(enum http_method));
-    route.handlerObject = fsHandler;
-    route.handle = FSHandlerCallbackPublic;
-    return route;
+
+enum http_handler_result replacePathPrefixFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter){
+
+    RequestFilter* filter = currentFilter;
+    FileSystemHandler* handler =  filter->args;
+    replacePrefixWithWebroot(request, handler);
+    return doNextFilter(filter, request, response);
 }
 
-Route getPrivateFSHandlerObj(FileSystemHandler *fsHandler)
+Route getFSHandlerRoute(FileSystemHandler *fsHandler)
 {
     enum http_method methods[2] = {POST, DELETE};
     Route route;
     initRoute(&route, fsHandler->pathPrefix, methods, sizeof(methods) / sizeof(enum http_method));
     route.handlerObject = fsHandler;
-    route.handle = FSHandlerCallbackPrivate;
     route.cors = (CORSArgs){true, "*"};
-    chainFilter(&route.filterChain, csrfFilter, NULL);
-    chainFilter(&route.filterChain, authFilter, NULL);
+    chainFilter(&route.getFilterChain, gotoHandleFilter, handleGETFile );
+
+    chainFilter(&route.getFilterChain, gotoHandleFilter, handleHEADFile );
+
+    chainFilter(&route.postFilterChain, csrfFilter, NULL);
+    chainFilter(&route.postFilterChain, authFilter, NULL);
+    chainFilter(&route.postFilterChain, gotoHandleFilter, handlePOSTFile);
+
+    chainFilter(&route.deleteFilterChain, csrfFilter, NULL);
+    chainFilter(&route.deleteFilterChain, authFilter, NULL);
+    chainFilter(&route.deleteFilterChain, gotoHandleFilter, handleDELETEFile);
     return route;
 }
 
@@ -675,7 +676,7 @@ void initFileSystemHandler(FileSystemHandler *fsHandler, char *pathPrefix, char 
 
 void addFileSystemHandler(Router *router, FileSystemHandler *fsHandler)
 {
-    Route route = getPrivateFSHandlerObj(fsHandler);
+    Route route = getFSHandlerRoute(fsHandler);
     addRoute(router, &route);
     route = getPublicFSHandlerObj(fsHandler);
     addRoute(router, &route);

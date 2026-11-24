@@ -49,7 +49,7 @@ enum http_handler_result passRequestToFilterChain(RequestFilterChain *filterChai
                                                   HTTPResponse *response                     )
 {
     if (!filterChain->head){
-        return HTTP_ERROR;
+        return SUCCESSFUL;
     }
     return filterChain->head->callback(request, response,  filterChain->head);
 }

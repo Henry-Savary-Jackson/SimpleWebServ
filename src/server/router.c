@@ -7,6 +7,7 @@
 #include "parser.h"
 #include "server.h"
 #include "utils.h"
+#include <string.h>
 
 void initRouter(Router *router)
 {
@@ -72,31 +73,37 @@ enum http_handler_result handleRequestRouter(Route *route, HTTPRequest *request,
     if (result_fc != SUCCESSFUL){
         return result_fc;
     }
+    switch (request->method) {
+        case GET:
+            return passRequestToFilterChain(&route->getFilterChain, request, response);
+        case POST:
+            return passRequestToFilterChain(&route->postFilterChain, request, response);
+        case PUT:
+            return passRequestToFilterChain(&route->putFilterChain, request, response);
+        case DELETE:
+            return passRequestToFilterChain(&route->deleteFilterChain, request, response);
+        case HEAD:
+            return passRequestToFilterChain(&route->headFilterChain, request, response);
+        default:
+            makeMethodNotSupported(response, "Method Not supported");
+            return HTTP_ERROR;
+    }
     // then if successful, pass to servlet handler fo route
-    return route->handle(request, response, route->handlerObject);
 }
 
 
 
 void initRoute(Route *route, Path prefixPattern, enum http_method *supportedMethods, int numSupportedMethods)
 {
+    memset(route, 0, sizeof(Route));
     route->prefixPattern = prefixPattern;
-    route->handle = NULL;
-    route->handlerObject = NULL;
-    CC_ArrayConf conf;
-    cc_array_conf_init(&conf);
-    conf.mem_alloc = custom_alloc;
-    conf.mem_calloc = custom_calloc;
-    conf.mem_free = custom_free;
-    cc_array_new_conf(&conf, &route->allowedMethods);
-
     initRequestFilterChain(&route->filterChain);
     chainFilter(&route->filterChain, sessionIDFilter, NULL);
-    for (int i = 0; i < numSupportedMethods; i++)
-    {
-        enum http_method *method_p = custom_alloc(sizeof(enum http_method));
-        *method_p = supportedMethods[i];
-        cc_array_add(route->allowedMethods, method_p);
-    }
+
+    initRequestFilterChain(&route->getFilterChain);
+    initRequestFilterChain(&route->deleteFilterChain);
+    initRequestFilterChain(&route->postFilterChain);
+    initRequestFilterChain(&route->putFilterChain);
+    initRequestFilterChain(&route->headFilterChain);
     route->cors = (CORSArgs){false, "*"};
 }

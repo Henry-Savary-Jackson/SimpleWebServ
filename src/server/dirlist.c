@@ -61,7 +61,7 @@ int listDir(char* path, GrowingBuffer* outputBuffer ){
     return 0;
 }
 
-int handleDirectoryList(char * path, HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler, int connfd){
+int handleDirectoryList(char * path, HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler){
 
     GrowingBuffer buffer;
     initGrowingBuffer(&buffer, 1024);
@@ -81,6 +81,5 @@ int handleDirectoryList(char * path, HTTPRequest *request, HTTPResponse *respons
 
     setResponseBody(response, buffer.ptr, buffer.size);
 
-    sendResponse(response, connfd);
     return 0;
 }

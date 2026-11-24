@@ -1,5 +1,7 @@
+#include "cc_array.h"
 #include "http.h"
 #include "server.h"
+#include "utils.h"
 enum http_handler_result globalOptionsFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter)
 {
 
@@ -63,12 +65,34 @@ enum http_handler_result setAllowHeader(HTTPResponse* response, Route* route){
     char header_str[256];
     header_str[0] = 0;
 
-    size_t numSupported = cc_array_size(route->allowedMethods);
 
+    CC_Array* arr;
+    initCCArr(&arr);
+
+    enum http_method methods [5] ={GET, POST, DELETE, PUT, HEAD};
+
+    if (route->getFilterChain.size > 0){
+        cc_array_add(arr, &methods[0] );
+    }
+    if (route->postFilterChain.size > 0){
+        cc_array_add(arr, &methods[1] );
+    }
+    if (route->deleteFilterChain.size > 0){
+        cc_array_add(arr, &methods[2] );
+    }
+    if (route->putFilterChain.size > 0){
+        cc_array_add(arr, &methods[3] );
+    }
+    if (route->headFilterChain.size > 0){
+        cc_array_add(arr, &methods[4] );
+    }
+    // TODO FIX THIS FUCKING SPAGUETTI CODE
+
+    size_t numSupported = cc_array_size(arr);
     for (int i = 0; i < numSupported; i++)
     {
         enum http_method *method = NULL;
-        enum cc_stat result_get = cc_array_get_at(route->allowedMethods, i, (void **)&method);
+        enum cc_stat result_get = cc_array_get_at(arr, i, (void **)&method);
         if (result_get != CC_OK)
         {
             return HTTP_ERROR;

@@ -3,12 +3,14 @@ import { FileTreeContext } from "../../providers/FileTreeProvider";
 import { listDirectory, webroot } from "../../utils/RequestUtils";
 import FileElement from "../directory_manager/FileElement";
 import { Stack } from "react-bootstrap";
+import { useCookies } from "react-cookie";
 
 
 
-function DirectoryManager({ username }: { username: string }) {
-    const { addFile, deleteFile, file_tree, addFiles } = useContext(FileTreeContext)
-
+function DirectoryManager() {
+    let [cookies, setCookie, removeCookie] = useCookies()
+    const { file_tree, addFiles } = useContext(FileTreeContext)
+    let username = cookies.username
     useEffect(() => {
         async function fetchFiles() {
             let files = await listDirectory(webroot, "")

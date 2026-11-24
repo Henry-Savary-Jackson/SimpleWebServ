@@ -28,7 +28,7 @@
 
 thread_local Arena arena;
 thread_local Connection connection;
-thread_local Route* current_route = NULL;
+thread_local Route *current_route = NULL;
 Arena glblArena;
 
 void *custom_alloc(size_t size)
@@ -98,14 +98,14 @@ void initServer(Server **server_p, char *host, char *name, char *webroot, int ma
 void initServerFilterChain(Server *server)
 {
     initRequestFilterChain(&server->filterChain);
-    CORSArgs* cors = glbl_custom_alloc(sizeof(CORSArgs));
+    CORSArgs *cors = glbl_custom_alloc(sizeof(CORSArgs));
     *cors = (CORSArgs){false, "*"};
-    chainFilter(&server->filterChain,defaultCorsFilter , cors);
-    chainFilter(&server->filterChain,globalOptionsFilter , NULL);
-    chainFilter(&server->filterChain,routingFilter , &server->router);
-    chainFilter(&server->filterChain,routeCORSFilter , NULL);
-    chainFilter(&server->filterChain,optionsFilter , NULL);
-    chainFilter(&server->filterChain,enterRouteFilter , NULL);
+    chainFilter(&server->filterChain, defaultCorsFilter, cors);
+    chainFilter(&server->filterChain, globalOptionsFilter, NULL);
+    chainFilter(&server->filterChain, routingFilter, &server->router);
+    chainFilter(&server->filterChain, routeCORSFilter, NULL);
+    chainFilter(&server->filterChain, optionsFilter, NULL);
+    chainFilter(&server->filterChain, enterRouteFilter, NULL);
 }
 
 void addFileSystemHandlerServer(Server *server, FileSystemHandler *handler)
@@ -195,10 +195,10 @@ void launch(Server *server)
         timeout.tv_sec = TIMEOUT;
         timeout.tv_usec = 0;
 
-        if (setsockopt(connfd, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeout, sizeof timeout))
+        if (setsockopt(connfd, SOL_SOCKET, SO_RCVTIMEO, (const char *)&timeout, sizeof timeout))
         {
             perror("setsockopt failed");
-            return ;
+            return;
         }
 
 
@@ -217,23 +217,19 @@ void launch(Server *server)
 
 int checkHTTPMethod(Route *route, HTTPRequest *request)
 {
-
-    if (request->method == OPTIONS){
+    if (request->method == OPTIONS)
+    {
         return 0;
     }
-    CC_ArrayIter iter;
-    cc_array_iter_init(&iter, route->allowedMethods);
-
-    enum cc_stat stat;
-    enum http_method *method;
-    while ((stat = cc_array_iter_next(&iter, (void **)&method)) == CC_OK)
-    {
-        if (*method == request->method)
-        {
-            return 0;
-        }
+    switch (request->method) {
+        case GET: return (route->getFilterChain.size > 0) ? 0 :-1;
+        case POST:return (route->postFilterChain.size > 0) ? 0 :-1;
+        case DELETE:return (route->deleteFilterChain.size > 0) ? 0 :-1;
+        case PUT:return (route->putFilterChain.size > 0) ? 0 :-1;
+        case HEAD:return (route->headFilterChain.size > 0) ? 0 :-1;
+        default:
+            return -1;
     }
-    return -1;
 }
 
 enum http_handler_result routingFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter)
@@ -266,6 +262,20 @@ enum http_handler_result routingFilter(HTTPRequest *request, HTTPResponse *respo
         return result_rest;
     }
     return result_rest;
+}
+
+enum http_handler_result gotoHandleFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter)
+{
+    assert(current_route != NULL);
+    if (current_route == NULL)
+    {
+        makeNotFound(response, "Route is null!");
+        return HTTP_ERROR;
+    }
+    RequestFilter *filter = currentFilter;
+    servletCallback callback = filter->args;
+
+    return callback(request, response, current_route->handlerObject);
 }
 
 enum http_handler_result enterRouteFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter)

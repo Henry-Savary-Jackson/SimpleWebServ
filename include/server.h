@@ -72,10 +72,13 @@ typedef struct {
 typedef int (*servletCallback)( HTTPRequest* request, HTTPResponse* response ,void* handlerObj);
 
 typedef struct {
-  servletCallback handle;
+  RequestFilterChain getFilterChain;
+  RequestFilterChain deleteFilterChain;
+  RequestFilterChain putFilterChain;
+  RequestFilterChain postFilterChain;
+  RequestFilterChain headFilterChain;
   void* handlerObject;
   Path prefixPattern;
-  CC_Array* allowedMethods;
   CORSArgs cors;
   RequestFilterChain filterChain; // custom filters specfic for each route
 }Route;
@@ -113,6 +116,8 @@ enum http_handler_result routingFilter(HTTPRequest * request, HTTPResponse * res
 enum http_handler_result enterRouteFilter(HTTPRequest * request, HTTPResponse * response , void* currentFilter );
 enum http_handler_result globalOptionsFilter(HTTPRequest * request, HTTPResponse * response , void* currentFilter );
 enum http_handler_result optionsFilter(HTTPRequest * request, HTTPResponse * response , void* currentFilter );
+enum http_handler_result gotoHandleFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter);
+enum http_handler_result replacePathPrefixFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter);
 enum http_handler_result setAllowHeader(HTTPResponse* response, Route* route);
 
 
@@ -133,12 +138,12 @@ int checkHTTPMethod(Route *route, HTTPRequest *request);
 void addFileSystemHandlerServer(Server* server, FileSystemHandler* handler);
 
 Route getPublicFSHandlerObj(FileSystemHandler *fsHandler);
-Route getPrivateFSHandlerObj(FileSystemHandler *fsHandler);
+Route getFSHandlerRoute(FileSystemHandler *fsHandler);
 
 enum http_handler_result handleRequestRouter(Route* route, HTTPRequest* request, HTTPResponse* response);
 void freeRouter(Router* router);
 
 void initFileSystemHandler(FileSystemHandler* fsHandler, char * pathPrefix, char* webroot);
 void addFileSystemHandler(Router* router, FileSystemHandler* fsHandler);
-int handleDirectoryList(char * path, HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler, int connfd);
+int handleDirectoryList(char * path, HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler);
 int createFileLine(char * path , char out[PATH_MAX], int* count );

@@ -38,7 +38,7 @@ Route getCSRFRoute(){
     stringToPath(&path, "/csrf");
     enum http_method method = GET;
     initRoute(&route, path, &method, 1);
-    route.handle = csrfHandler;
+    chainFilter(&route.getFilterChain, gotoHandleFilter, csrfHandler);
     route.handlerObject = NULL;
     route.cors =(CORSArgs){.allow_credentials=true, .origin="http://localhost:5173"}; // TODO Make config give the origin for each route
     return route;

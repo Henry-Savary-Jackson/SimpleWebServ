@@ -28,7 +28,7 @@ function SignUp() {
             setError(`Failed to sign up:${e}`)
         }
         setCookie("username", username)
-        navigate("/main")
+        navigate("/")
     }} >
         <FormLabel htmlFor="username">Username</FormLabel>
         <Form.Control name="username" id="form-username" value={username} onChange={(e) => { setUsername(e.target.value) }} />

@@ -17,7 +17,7 @@ function Login() {
     return <Form onSubmit={async (e) => {
         e.preventDefault();
         e.stopPropagation()
-        try { await login(username, password, csrf); setError(""); navigate("/main"); setCookie("username", username) }
+        try { await login(username, password, csrf); setError("");setCookie("username", username); navigate("/");  }
         catch (e) {
             setError(`Failed to login:${e}`)
         }

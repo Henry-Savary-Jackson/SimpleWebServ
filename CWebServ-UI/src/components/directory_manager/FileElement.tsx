@@ -1,5 +1,5 @@
-import { useContext, useState } from "react"
-import { listDirectory, type FileData } from "../../utils/RequestUtils"
+import { useContext, useEffect, useState } from "react"
+import { listDirectory, webroot, type FileData } from "../../utils/RequestUtils"
 import FileTypeIcon from "./FileTypeIcon"
 import { FileTreeContext } from "../../providers/FileTreeProvider"
 import { Button, Collapse, Stack } from "react-bootstrap"
@@ -16,6 +16,11 @@ export default function FileElement({ path }: { path: string }) {
 
     const { file_tree, addFiles } = useContext(FileTreeContext)
     const file: UIFile = file_tree[path]
+    if (!file){
+        return <></>
+    }
+
+
 
     let [childrenShow, setChildrenShow] = useState<boolean>(false)
 
