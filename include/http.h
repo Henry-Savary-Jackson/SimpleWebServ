@@ -142,6 +142,7 @@ enum http_stream_status
     RECV_ERROR,
     RECV_SUCCESS,
     BUF_TOO_BIG,
+    TIME_OUT,
 };
 
 #define HTTP_STREAM_MAX_BUFFER 2 << 24

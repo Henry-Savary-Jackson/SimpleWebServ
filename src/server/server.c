@@ -191,6 +191,17 @@ void launch(Server *server)
             }
             continue;
         }
+        struct timeval timeout;
+        timeout.tv_sec = TIMEOUT;
+        timeout.tv_usec = 0;
+
+        if (setsockopt(connfd, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeout, sizeof timeout))
+        {
+            perror("setsockopt failed");
+            return ;
+        }
+
+
         // link thread pool server nad socket fd to new thread
         typedef struct
         {
@@ -336,6 +347,7 @@ void handleConnection(int connfd, Server *server)
         enum http_handler_result handler_result = prepareRequest(&request, &response, server);
         if (handler_result != SUCCESSFUL)
         {
+            keepAlive = false;
             goto send_resp;
         }
 

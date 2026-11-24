@@ -164,7 +164,7 @@ enum http_stream_status receiveData(HTTPStream *stream)
     while ((nWritten = (int)recv(stream->connfd,
                                  stream->ptr + stream->writeoffset,
                                  stream->capacity - stream->writeoffset,
-                                 MSG_NOSIGNAL)) == -1)
+                                 0)) <= 0)
     {
         if (errno != EINTR)
         {
