@@ -47,7 +47,7 @@ int listDir(char* path, GrowingBuffer* outputBuffer ){
     char line[PATH_MAX];
 
     while ((entry = readdir(dir))){
-        if (!strcmp (entry->d_name, ".") || !strcmp(entry->d_name, "..")){
+        if (!strcmp(entry->d_name, "..")){
             continue;
         }
         bool isDir = (bool)(entry->d_type & DT_DIR);

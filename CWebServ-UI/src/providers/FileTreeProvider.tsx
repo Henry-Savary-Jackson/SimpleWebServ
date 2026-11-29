@@ -1,6 +1,7 @@
-import { createContext, useReducer } from "react";
+import { act, createContext, useReducer } from "react";
 import type { UIFile } from "../components/directory_manager/FileElement";
-import type { FileData } from "../utils/RequestUtils";
+import type { FileData  } from "../utils/RequestUtils";
+import { webroot } from "../utils/RequestUtils";
 
 interface FileTreeAPI {
 
@@ -31,12 +32,16 @@ export function FileTreeProvider({ children }) {
             case "ADD":
 
                 action.files?.forEach((file) => {
+                    const isRoot = file.file_name === "." && action.path === webroot;
+                    let file_path = `${action.path}${file.file_name === "." ? "" : "/"+file.file_name}`
                     // add to dict
-                    prev[`${action.path}/${file.file_name}`] = { ...file }
-                    let prevParent = prev[action.path]
-                    let prevChildren = prevParent && prevParent.children;
+                    prev[file_path] = { ...file }
                     // update parent with new children
-                    prev[action.path] = { ...prevParent, children: [...new Set<string>([...(prevChildren || []), file.file_name])] }
+                    if (!isRoot){
+                        let prevParent = prev[action.path]
+                        let prevChildren = prevParent && prevParent.children;
+                        prev[action.path] = { ...prevParent, children: [...new Set<string>([...(prevChildren || []), file.file_name])] }
+                    }
                 })
                 break
             case "DELETE":
