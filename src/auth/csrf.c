@@ -10,8 +10,9 @@
 #include <sys/types.h>
 #include <uuid/uuid.h>
 
-int csrfHandler(HTTPRequest *request, HTTPResponse *response, void *handler){
-    AuthHandler* authHandler = handler;
+enum http_handler_result csrfHandler(HTTPRequest *request, HTTPResponse *response, void *filter){
+
+    AuthHandler* authHandler = current_route->handlerObject;
 
     char * sessionID = current_user.sessionID;
 
@@ -22,9 +23,7 @@ int csrfHandler(HTTPRequest *request, HTTPResponse *response, void *handler){
 
 send_resp:
     setResponseBody(response, csrfToken, AUTH_CSRF_TOKEN_SIZE-1);
-    sendResponse(response,  connection.connfd);
-
-    return 0;
+    return SUCCESSFUL;
 
 make_new_csrf:
     // get session token;
@@ -36,11 +35,10 @@ Route getCSRFRoute(){
     Route route;
     Path path;
     stringToPath(&path, "/csrf");
-    enum http_method method = GET;
-    initRoute(&route, path, &method, 1);
-    chainFilter(&route.getFilterChain, gotoHandleFilter, csrfHandler);
     route.handlerObject = NULL;
-    route.cors =(CORSArgs){.allow_credentials=true, .origin="http://localhost:5173"}; // TODO Make config give the origin for each route
+    initRoute(&route, path);
+    chainFilterHandler(&route.handlers[GET], csrfHandler, NULL);
+    route.handlers[GET].cors =(CORSArgs){.allow_credentials=true, .origin="http://localhost:5173"}; // TODO Make config give the origin for each route
     return route;
 }
 
@@ -90,7 +88,6 @@ char *addCSRFToSession(char *sessionId){
     if (stat_add_new != CC_OK){
         // some error
         return NULL;
-
     }
     return csrfPtr;
 }

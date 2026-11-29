@@ -15,18 +15,15 @@ export interface UIFile extends FileData {
 export default function FileElement({ path }: { path: string }) {
 
     const { file_tree, addFiles } = useContext(FileTreeContext)
+    let [childrenShow, setChildrenShow] = useState<boolean>(false)
     const file: UIFile = file_tree[path]
     if (!file){
         return <></>
     }
 
-
-
-    let [childrenShow, setChildrenShow] = useState<boolean>(false)
-
     return <Stack>
         <FileTypeIcon mimetype={file.mimetype} />
-        <span>{file.file_name}</span>
+        <span>{file.file_name || "DIR"}</span>
         <span>{new Date(file.mod_time).toLocaleTimeString()}</span>
         <Button onClick={async (e) => {
             setChildrenShow(!childrenShow)

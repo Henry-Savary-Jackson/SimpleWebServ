@@ -21,12 +21,12 @@ void initRouter(Router *router)
 
 void addRoute(Router *router, Route *handler)
 {
-    Route *newPtr = custom_alloc(sizeof(Route));
+    Route *newPtr = glbl_custom_alloc(sizeof(Route));
     memcpy(newPtr, handler, sizeof(Route));
     cc_array_add(router->routes, newPtr);
 }
 
-int longestPrefixMatch(Router *router, HTTPRequest *request, Route** chosenRoute)
+int longestPrefixMatch(Router *router, HTTPRequest *request, Route** chosenRoute, RequestHandler** chosenHandler)
 {
     int maxMatch = -1;
     bool oneMatch = false;
@@ -36,6 +36,8 @@ int longestPrefixMatch(Router *router, HTTPRequest *request, Route** chosenRoute
     Route * currentRoute =NULL;
     *chosenRoute = NULL;
     bool oneFound = false;
+
+    enum http_method intended_method = getIntendedHTTPMethod(request);
 
     cc_array_iter_init(&iterator, router->routes);
     enum cc_stat stat;
@@ -47,14 +49,15 @@ int longestPrefixMatch(Router *router, HTTPRequest *request, Route** chosenRoute
         if (match <= maxMatch){
             continue;
         }
-        if (checkHTTPMethod(currentRoute, request)){
+        if (checkHTTPMethod(currentRoute, intended_method)){
             oneFound = true;
             continue;
         }
         maxMatch = match;
         *chosenRoute = currentRoute;
+        *chosenHandler = &currentRoute->handlers[intended_method];
     }
-    if (*chosenRoute){
+    if (*chosenRoute != NULL && *chosenHandler != NULL){
         return 0;
     }
 
@@ -75,15 +78,15 @@ enum http_handler_result handleRequestRouter(Route *route, HTTPRequest *request,
     }
     switch (request->method) {
         case GET:
-            return passRequestToFilterChain(&route->getFilterChain, request, response);
+            return passRequestToHandler(&route->handlers[GET], request, response);
         case POST:
-            return passRequestToFilterChain(&route->postFilterChain, request, response);
+            return passRequestToHandler(&route->handlers[POST], request, response);
         case PUT:
-            return passRequestToFilterChain(&route->putFilterChain, request, response);
+            return passRequestToHandler(&route->handlers[PUT], request, response);
         case DELETE:
-            return passRequestToFilterChain(&route->deleteFilterChain, request, response);
+            return passRequestToHandler(&route->handlers[DELETE], request, response);
         case HEAD:
-            return passRequestToFilterChain(&route->headFilterChain, request, response);
+            return passRequestToHandler(&route->handlers[HEAD], request, response);
         default:
             makeMethodNotSupported(response, "Method Not supported");
             return HTTP_ERROR;
@@ -93,17 +96,14 @@ enum http_handler_result handleRequestRouter(Route *route, HTTPRequest *request,
 
 
 
-void initRoute(Route *route, Path prefixPattern, enum http_method *supportedMethods, int numSupportedMethods)
+void initRoute(Route *route, Path prefixPattern )
 {
     memset(route, 0, sizeof(Route));
     route->prefixPattern = prefixPattern;
     initRequestFilterChain(&route->filterChain);
     chainFilter(&route->filterChain, sessionIDFilter, NULL);
 
-    initRequestFilterChain(&route->getFilterChain);
-    initRequestFilterChain(&route->deleteFilterChain);
-    initRequestFilterChain(&route->postFilterChain);
-    initRequestFilterChain(&route->putFilterChain);
-    initRequestFilterChain(&route->headFilterChain);
-    route->cors = (CORSArgs){false, "*"};
+    for (int i =0 ; i < HTTP_NUM_SUPPORTED_METHODS-1; i++){
+        initRequestHandler(&route->handlers[i], (enum http_method)i);
+    }
 }

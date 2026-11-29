@@ -112,9 +112,7 @@ int main(int argc, char *argv[])
 
     FileSystemHandler handlerStatic;
     initFileSystemHandler(&handlerStatic, "/admin", "html");
-    Route routeStatic= getPublicFSHandlerObj(&handlerStatic);
-    addRoute(&server->router, &routeStatic);
-
+    addFileSystemHandler(&server->router, &handlerStatic );
 
     Route csrfRoute = getCSRFRoute();
     addRoute(&server->router, &csrfRoute);

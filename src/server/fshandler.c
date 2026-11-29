@@ -202,9 +202,10 @@ int handleTransferCodingRequest(FILE *file,
     }
 }
 
-int handleDELETEFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler)
+enum http_handler_result handleDELETEFile(HTTPRequest *request, HTTPResponse *response, void* filter)
 {
-    int ret = 0;
+    FileSystemHandler *handler = current_route->handlerObject;
+    enum http_handler_result ret = SUCCESSFUL;
     char pathStr[PATH_MAX];
     Path *path = &request->uriPath;
     pathToStr(path, pathStr);
@@ -212,6 +213,7 @@ int handleDELETEFile(HTTPRequest *request, HTTPResponse *response, FileSystemHan
     if (access(pathStr, F_OK))
     {
         makeNotFound(response, "File not found!");
+        ret = HTTP_ERROR;
         goto end;
     }
 
@@ -264,12 +266,14 @@ int handleRequestContentEncoding(HTTPRequest *request, HTTPResponse *response, F
     return 0;
 }
 
-int handlePOSTFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler)
+enum http_handler_result handlePOSTFile(HTTPRequest *request, HTTPResponse *response, void * filter)
 {
+
+    FileSystemHandler *handler = current_route->handlerObject;
     FILE *openedFile = NULL;
     Path *path = &request->uriPath;
     char pathStr[PATH_MAX];
-    int ret = 0;
+    enum http_handler_result ret = SUCCESSFUL;
     do
     {
         pathToStr(path, pathStr);
@@ -408,9 +412,10 @@ int readFileIntoBody(FILE *file, HTTPResponse *response,  size_t size)
     return 0;
 }
 
-int handleHEADFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler)
+enum http_handler_result handleHEADFile(HTTPRequest *request, HTTPResponse *response, void * filter )
 {
 
+    FileSystemHandler *handler= current_route->handlerObject;
     Path *path = &request->uriPath;
     char pathStr[PATH_MAX];
     pathToStr(path, pathStr);
@@ -490,14 +495,16 @@ int handleGETRanged(FILE *openedFile, struct stat * file_stat, HTTPRequest *requ
     return 0;
 }
 
-int handleGETFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler)
+enum http_handler_result handleGETFile(HTTPRequest *request, HTTPResponse *response, void * filter)
 {
 
+    FileSystemHandler *handler= current_route->handlerObject;
 
     FILE *openedFile = NULL;
     Path *path = &request->uriPath;
     char pathStr[PATH_MAX];
-    int ret = 0;
+    enum http_handler_result ret = SUCCESSFUL;
+
     do
     {
         pathToStr(path, pathStr);
@@ -511,7 +518,7 @@ int handleGETFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandle
             case ENOTDIR:
             case EPERM:
                 makeNotFound(response, "Server has insufficient permission to read the file!");
-                ret = -1;
+                ret = HTTP_ERROR;
                 goto error;
             case EISDIR:
                 char *valueList = getQueryParam(request, "list");
@@ -542,13 +549,13 @@ int handleGETFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandle
     {
         // still null, it failed, send response back
         handleNotFound(path, request, response, handler);
-        ret = -1;
+        ret = NOT_FOUND_ERROR;
         goto error;
     }
     // test if file exists
     if (access(pathStr, F_OK) == -1)
     {
-        ret = -1;
+        ret = NOT_FOUND_ERROR;
         makeNotFound(response, "File doesn't exist!");
         goto error;
     }
@@ -556,7 +563,7 @@ int handleGETFile(HTTPRequest *request, HTTPResponse *response, FileSystemHandle
     if (chooseContentType(pathStr, request, response))
     {
 
-        ret = -1;
+        ret = HTTP_ERROR;
         makeMediaTypeNotSupported(response, "Media Type not supported for this file!");
         goto error;
     }
@@ -606,36 +613,6 @@ void replacePrefixWithWebroot(HTTPRequest *request, FileSystemHandler *fsHandler
 }
 
 
-int FSHandlerCallbackPublic(HTTPRequest *request, HTTPResponse *response, void *handler)
-{
-    replacePrefixWithWebroot(request, handler);
-    switch (request->method)
-    {
-    case GET:
-        return handleGETFile(request, response, handler);
-    case HEAD:
-        return handleHEADFile(request, response, handler);
-    default:
-        makeMethodNotSupported(response, NULL);
-        break;
-    }
-    return -1;
-}
-int FSHandlerCallbackPrivate(HTTPRequest *request, HTTPResponse *response, void *handler)
-{
-    replacePrefixWithWebroot(request, handler);
-    switch (request->method)
-    {
-    case DELETE:
-        return handleDELETEFile(request, response, handler);
-    case POST:
-        return handlePOSTFile(request, response, handler);
-    default:
-        response->statusCode = HTTP_METHOD_UNSUPPORTED;
-        return -1;
-    }
-}
-
 
 enum http_handler_result replacePathPrefixFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter){
 
@@ -645,24 +622,27 @@ enum http_handler_result replacePathPrefixFilter(HTTPRequest *request, HTTPRespo
     return doNextFilter(filter, request, response);
 }
 
+
 Route getFSHandlerRoute(FileSystemHandler *fsHandler)
 {
-    enum http_method methods[2] = {POST, DELETE};
     Route route;
-    initRoute(&route, fsHandler->pathPrefix, methods, sizeof(methods) / sizeof(enum http_method));
+    initRoute(&route, fsHandler->pathPrefix );
     route.handlerObject = fsHandler;
-    route.cors = (CORSArgs){true, "*"};
-    chainFilter(&route.getFilterChain, gotoHandleFilter, handleGETFile );
+    chainFilter(&route.filterChain, replacePathPrefixFilter, fsHandler);
+    route.handlers[DELETE].cors = (CORSArgs){true, "http://localhost:5173"};
+    route.handlers[POST].cors = (CORSArgs){true, "http://localhost:5173"};
 
-    chainFilter(&route.getFilterChain, gotoHandleFilter, handleHEADFile );
+    chainFilterHandler(&route.handlers[POST], csrfFilter, NULL);
+    chainFilterHandler(&route.handlers[POST], authFilter, NULL);
+    chainFilterHandler(&route.handlers[POST], handlePOSTFile, NULL);
 
-    chainFilter(&route.postFilterChain, csrfFilter, NULL);
-    chainFilter(&route.postFilterChain, authFilter, NULL);
-    chainFilter(&route.postFilterChain, gotoHandleFilter, handlePOSTFile);
+    chainFilterHandler(&route.handlers[DELETE], csrfFilter, NULL);
+    chainFilterHandler(&route.handlers[DELETE], authFilter, NULL);
+    chainFilterHandler(&route.handlers[DELETE], handleDELETEFile, NULL);
 
-    chainFilter(&route.deleteFilterChain, csrfFilter, NULL);
-    chainFilter(&route.deleteFilterChain, authFilter, NULL);
-    chainFilter(&route.deleteFilterChain, gotoHandleFilter, handleDELETEFile);
+    chainFilterHandler(&route.handlers[GET],handleGETFile,NULL  );
+    chainFilterHandler(&route.handlers[HEAD], handleHEADFile, NULL );
+
     return route;
 }
 
@@ -677,7 +657,5 @@ void initFileSystemHandler(FileSystemHandler *fsHandler, char *pathPrefix, char 
 void addFileSystemHandler(Router *router, FileSystemHandler *fsHandler)
 {
     Route route = getFSHandlerRoute(fsHandler);
-    addRoute(router, &route);
-    route = getPublicFSHandlerObj(fsHandler);
     addRoute(router, &route);
 }

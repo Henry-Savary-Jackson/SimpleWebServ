@@ -6,6 +6,7 @@
 #include "cc_hashtable.h"
 #include "http.h"
 #include "threadpool.h"
+#include "utils.h"
 #include <arpa/inet.h>
 #include <asm-generic/errno.h>
 #include <errno.h>
@@ -29,7 +30,9 @@
 thread_local Arena arena;
 thread_local Connection connection;
 thread_local Route *current_route = NULL;
+thread_local RequestHandler * current_handler = NULL;
 Arena glblArena;
+CORSArgs glblCORS = {false, "*"};
 
 void *custom_alloc(size_t size)
 {
@@ -100,10 +103,9 @@ void initServerFilterChain(Server *server)
     initRequestFilterChain(&server->filterChain);
     CORSArgs *cors = glbl_custom_alloc(sizeof(CORSArgs));
     *cors = (CORSArgs){false, "*"};
-    chainFilter(&server->filterChain, defaultCorsFilter, cors);
     chainFilter(&server->filterChain, globalOptionsFilter, NULL);
     chainFilter(&server->filterChain, routingFilter, &server->router);
-    chainFilter(&server->filterChain, routeCORSFilter, NULL);
+    chainFilter(&server->filterChain, handlerCORSFilter, NULL);
     chainFilter(&server->filterChain, optionsFilter, NULL);
     chainFilter(&server->filterChain, enterRouteFilter, NULL);
 }
@@ -215,21 +217,27 @@ void launch(Server *server)
     }
 }
 
-int checkHTTPMethod(Route *route, HTTPRequest *request)
-{
+// use for route matching
+enum http_method getIntendedHTTPMethod(HTTPRequest* request){
+    enum http_method method_match  = request->method;
     if (request->method == OPTIONS)
     {
+        char * request_method_header = getHeader(request,REQUEST_CORS_METHOD_HEADER_NAME );
+        if (request_method_header == NULL){
+            // the header is not found, failed to match route then
+            return UNKNOWN_METHOD;
+        }
+        method_match = HTTP_METHOD(request_method_header);
+    }
+    return method_match;
+}
+
+int checkHTTPMethod(Route *route, enum http_method method)
+{
+    if (method == OPTIONS){
         return 0;
     }
-    switch (request->method) {
-        case GET: return (route->getFilterChain.size > 0) ? 0 :-1;
-        case POST:return (route->postFilterChain.size > 0) ? 0 :-1;
-        case DELETE:return (route->deleteFilterChain.size > 0) ? 0 :-1;
-        case PUT:return (route->putFilterChain.size > 0) ? 0 :-1;
-        case HEAD:return (route->headFilterChain.size > 0) ? 0 :-1;
-        default:
-            return -1;
-    }
+    return route->handlers[method].filterChain.size > 0 ? 0 : -1;
 }
 
 enum http_handler_result routingFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter)
@@ -238,8 +246,8 @@ enum http_handler_result routingFilter(HTTPRequest *request, HTTPResponse *respo
     Router *router = filter->args;
 
     current_route = NULL;
-    int resultMatch = longestPrefixMatch(router, request, &current_route);
-
+    current_handler = NULL;
+    int resultMatch = longestPrefixMatch(router, request, &current_route, &current_handler);
 
     switch (resultMatch)
     {
@@ -254,6 +262,7 @@ enum http_handler_result routingFilter(HTTPRequest *request, HTTPResponse *respo
         break;
     }
     assert(current_route != NULL);
+    assert(current_handler != NULL);
 
 
     enum http_handler_result result_rest = doNextFilter(filter, request, response);
@@ -262,20 +271,6 @@ enum http_handler_result routingFilter(HTTPRequest *request, HTTPResponse *respo
         return result_rest;
     }
     return result_rest;
-}
-
-enum http_handler_result gotoHandleFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter)
-{
-    assert(current_route != NULL);
-    if (current_route == NULL)
-    {
-        makeNotFound(response, "Route is null!");
-        return HTTP_ERROR;
-    }
-    RequestFilter *filter = currentFilter;
-    servletCallback callback = filter->args;
-
-    return callback(request, response, current_route->handlerObject);
 }
 
 enum http_handler_result enterRouteFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter)

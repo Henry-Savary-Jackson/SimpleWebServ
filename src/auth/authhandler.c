@@ -53,29 +53,22 @@ int readFile(char *path, HTTPRequest *request, HTTPResponse *response, void *han
 }
 
 
-int adminFormCallback(HTTPRequest *request, HTTPResponse *response, void *handler)
+enum http_handler_result loginHandlerCallback(HTTPRequest *request, HTTPResponse *response, void *filter)
 {
-    AuthHandler *authHandler = handler;
-    return readFile(authHandler->adminHTMLLocation, request, response, handler, connection.connfd);
-}
-
-
-int loginHandlerCallback(HTTPRequest *request, HTTPResponse *response, void *handler)
-{
-    AuthHandler *authHandler = handler;
+    AuthHandler *authHandler = current_route->handlerObject;
     char *username = getQueryParam(request, "username");
 
     if (!username)
     {
         makeBadRequest(response, "Username is missing!");
-        return -1;
+        return HTTP_ERROR;
     }
 
     char *password = getQueryParam(request, "password");
     if (!password)
     {
         makeBadRequest(response, "Password is missing!");
-        return -1;
+        return HTTP_ERROR;
     }
 
     char * token;
@@ -86,14 +79,14 @@ int loginHandlerCallback(HTTPRequest *request, HTTPResponse *response, void *han
             break;
         case -2:
             makeNotFound(response, "User doesn't exist.");
-            return -1;
+            return HTTP_ERROR;
         case -1:
             // bad pwd
             makeBadRequest(response, "Wrong Password!");
-            return -1;
+            return HTTP_ERROR;
         default:
             makeServerError(response, "Server Error");
-            return -1;
+            return HTTP_ERROR;
     }
 
     Cookie rememberMe;
@@ -110,30 +103,30 @@ int loginHandlerCallback(HTTPRequest *request, HTTPResponse *response, void *han
     usernameCookie.httpOnly = false;
     setCookieResponse(response, &usernameCookie );
 
-    sendResponse(response,  connection.connfd);
-    return 0;
+    return SUCCESSFUL;
 }
-int SignUpHandlerCallback(HTTPRequest *request, HTTPResponse *response, void *handler)
+
+enum http_handler_result SignUpHandlerCallback(HTTPRequest *request, HTTPResponse *response, void *filter)
 {
-    AuthHandler *authHandler = handler;
+    AuthHandler *authHandler = current_route->handlerObject;
     char *username = getQueryParam(request, "username");
 
     if (!username)
     {
         makeBadRequest(response, "Username is missing!");
-        return -1;
+        return HTTP_ERROR;
     }
     char *password = getQueryParam(request, "password");
     if (!password)
     {
         makeBadRequest(response, "Password is missing!");
-        return -1;
+        return HTTP_ERROR;
     }
     char *role = getQueryParam(request, "role");
     if (!role)
     {
         makeBadRequest(response, "Role is missing!");
-        return -1;
+        return HTTP_ERROR;
     }
 
     char *token;
@@ -141,25 +134,24 @@ int SignUpHandlerCallback(HTTPRequest *request, HTTPResponse *response, void *ha
     if (ret)
     {
         makeServerError(response, "Failed to hash password.");
-        return -1;
+        return HTTP_ERROR;
     }
 
     makeSuccessEmpty(response);
-    sendResponse(response, connection.connfd);
 
-    return 0;
+    return SUCCESSFUL;
 }
 Route getLoginRoute(AuthHandler *authHandler)
 {
 
     Route route;
-    enum http_method method = POST;
     Path pathLogin;
     stringToPath(&pathLogin, authHandler->loginURI);
-    initRoute(&route, pathLogin, &method, 1);
-    route.handle = loginHandlerCallback;
+    initRoute(&route, pathLogin );
+    route.handlers[POST].cors =(CORSArgs){.allow_credentials=true, .origin="http://localhost:5173"}; // TODO Make config give the origin for each route
+    chainFilterHandler(&route.handlers[POST], loginHandlerCallback , NULL);
     route.handlerObject = authHandler;
-    route.cors =(CORSArgs){.allow_credentials=true, .origin="http://localhost:5173"}; // TODO Make config give the origin for each route
+
     chainFilter(&route.filterChain, csrfFilter , NULL);
     return route;
 }
@@ -168,49 +160,27 @@ Route getSignUpRoute(AuthHandler *authHandler)
 {
 
     Route route;
-    enum http_method method = POST;
     Path pathLogin;
     stringToPath(&pathLogin, authHandler->signUpURI);
-    initRoute(&route, pathLogin, &method, 1);
-    route.handle = SignUpHandlerCallback;
+    initRoute(&route, pathLogin);
+    chainFilterHandler(&route.handlers[POST],SignUpHandlerCallback , NULL);
+    route.handlers[POST].cors =(CORSArgs){.allow_credentials=true, .origin="http://localhost:5173"}; // TODO Make config give the origin for each route
     route.handlerObject = authHandler;
-    route.cors =(CORSArgs){.allow_credentials=true, .origin="http://localhost:5173"}; // TODO Make config give the origin for each route
     chainFilter(&route.filterChain,csrfFilter , NULL);
     chainFilter(&route.filterChain, authFilter, NULL);
-    char * role = "admin";
+    char * role = glbl_custom_strdup("admin");
     addRoleFilter(&route, &role, 1);
 
     // only admins can add other users
     return route;
 }
 
-Route getAdminPageRoute(AuthHandler *authHandler)
-{
-    Route route;
-    enum http_method method = GET;
-    Path pathLogin;
-    stringToPath(&pathLogin, authHandler->loginURI);
-    initRoute(&route, pathLogin, &method, 1);
-    route.handle = adminFormCallback;
-    route.handlerObject = authHandler;
-    return route;
-}
-
 
 void addAuthenticationHandler(Server* server, AuthHandler *authHandler)
 {
-    CORSArgs cors = (CORSArgs){true, "http://localhost:5173"}; // todo fix this with config
-
     Route route = getLoginRoute(authHandler);
-    route.cors = cors;
     addRoute(&server->router, &route);
-
     route = getSignUpRoute(authHandler);
-    route.cors = cors;
-    addRoute(&server->router, &route);
-
-    route = getAdminPageRoute(authHandler);
-    route.cors = cors;
     addRoute(&server->router, &route);
 }
 

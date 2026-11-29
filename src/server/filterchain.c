@@ -5,6 +5,14 @@
 #include "cc_list.h"
 #include "server.h"
 #include <time.h>
+
+
+void initRequestHandler(RequestHandler* handler, enum http_method method){
+    handler->method = method;
+    handler->cors = glblCORS;
+    initRequestFilterChain(&handler->filterChain);
+}
+
 void initRequestFilter(RequestFilter *filter, filterChainHandle callback, void *args)
 {
     filter->callback = callback;
@@ -44,6 +52,18 @@ int chainFilters(RequestFilterChain *filterChain, filterChainHandle *filters, vo
     }
     return 0;
 }
+
+int chainFilterHandler(RequestHandler* handler,filterChainHandle next, void* args){
+    return chainFilter(&handler->filterChain, next, args);
+}
+
+enum http_handler_result passRequestToHandler(RequestHandler* handler, HTTPRequest * request, HTTPResponse * response){
+    if (handler->filterChain.size <= 0){
+        return HTTP_ERROR;
+    }
+    return passRequestToFilterChain(&handler->filterChain, request, response);
+}
+
 enum http_handler_result passRequestToFilterChain(RequestFilterChain *filterChain,
                                                   HTTPRequest *request,
                                                   HTTPResponse *response                     )

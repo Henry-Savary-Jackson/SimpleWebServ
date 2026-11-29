@@ -25,6 +25,7 @@
 #define ACCESS_CONTROL_CRED_CORS_HEADER_NAME "Access-Control-Allow-Credentials"
 #define ACCESS_CONTROL_HEADERS_CORS_HEADER_NAME "Access-Control-Allow-Headers"
 #define REQUEST_CORS_HEADER_NAME "Access-Control-Request-Headers"
+#define REQUEST_CORS_METHOD_HEADER_NAME "Access-Control-Request-Method"
 #define OPTIONS_ALLOW_HEADER "Allow"
 
 // method

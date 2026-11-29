@@ -58,7 +58,7 @@ void addRoleFilter(Route* route,  char** roles, int n);
 enum http_handler_result sessionIDFilter(HTTPRequest *request, HTTPResponse *response,  void* filter);
 enum http_handler_result csrfFilter(HTTPRequest *request, HTTPResponse *response,  void * filter);
 enum http_handler_result defaultCorsFilter(HTTPRequest *request, HTTPResponse *response,  void * filter);
-enum http_handler_result routeCORSFilter(HTTPRequest *request, HTTPResponse *response,  void * filter);
+enum http_handler_result handlerCORSFilter(HTTPRequest *request, HTTPResponse *response,  void * filter);
 char * generateSessionID();
 Route getCSRFRoute();
 

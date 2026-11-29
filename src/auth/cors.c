@@ -25,13 +25,12 @@ enum http_handler_result defaultCorsFilter(HTTPRequest *request, HTTPResponse *r
     handleCors(cors, request,response);
     return doNextFilter(currentFilter, request, response);
 }
-enum http_handler_result routeCORSFilter(HTTPRequest *request, HTTPResponse *response,  void * filter){
+enum http_handler_result handlerCORSFilter(HTTPRequest *request, HTTPResponse *response,  void * filter){
 
-    RequestFilter* currentFilter = filter;
-    if (current_route == NULL){
-        makeBadRequest(response, "No Route!");
+    if (current_handler == NULL){
+        makeBadRequest(response, "No Handler!");
         return HTTP_ERROR;
     }
-    handleCors(&current_route->cors, request,response);
-    return doNextFilter(currentFilter, request, response);
+    handleCors(&current_handler->cors, request,response);
+    return doNextFilter(filter, request, response);
 }

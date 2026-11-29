@@ -2,6 +2,9 @@
 #include "http.h"
 #include "server.h"
 #include "utils.h"
+#include "auth.h"
+#include <string.h>
+
 enum http_handler_result globalOptionsFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter)
 {
 
@@ -31,13 +34,14 @@ enum http_handler_result globalOptionsFilter(HTTPRequest *request, HTTPResponse 
                 strcat(header_str, ", ");
             }
         }
+
         // instead of continuing filter chain return
         response->statusCode = HTTP_OK;
         setHeader(response, OPTIONS_ALLOW_HEADER, header_str);
         response->contentLength = 0;
+        handleCors(&glblCORS, request, response);
         return SUCCESSFUL;
     }
-
 do_next:
     return doNextFilter(currentFilter, request, response);
 }
@@ -65,45 +69,16 @@ enum http_handler_result setAllowHeader(HTTPResponse* response, Route* route){
     char header_str[256];
     header_str[0] = 0;
 
-
-    CC_Array* arr;
-    initCCArr(&arr);
-
-    enum http_method methods [5] ={GET, POST, DELETE, PUT, HEAD};
-
-    if (route->getFilterChain.size > 0){
-        cc_array_add(arr, &methods[0] );
-    }
-    if (route->postFilterChain.size > 0){
-        cc_array_add(arr, &methods[1] );
-    }
-    if (route->deleteFilterChain.size > 0){
-        cc_array_add(arr, &methods[2] );
-    }
-    if (route->putFilterChain.size > 0){
-        cc_array_add(arr, &methods[3] );
-    }
-    if (route->headFilterChain.size > 0){
-        cc_array_add(arr, &methods[4] );
-    }
-    // TODO FIX THIS FUCKING SPAGUETTI CODE
-
-    size_t numSupported = cc_array_size(arr);
-    for (int i = 0; i < numSupported; i++)
+    for (int i = 0; i < HTTP_NUM_SUPPORTED_METHODS-1; i++)
     {
-        enum http_method *method = NULL;
-        enum cc_stat result_get = cc_array_get_at(arr, i, (void **)&method);
-        if (result_get != CC_OK)
-        {
-            return HTTP_ERROR;
+        if (route->handlers[i].filterChain.size <= 0 ){
+            continue;
         }
-        strcat(header_str, http_method_arr[(int)(*method)]); // fetch the corresponding string to the enum
-        if (i != numSupported - 1)
-        {
-            // concat only if not last element
-            strcat(header_str, ", ");
-        }
+        enum http_method method = (enum http_method)i;
+        strcat(header_str, http_method_arr[i]); // fetch the corresponding string to the enum
+        strcat(header_str, ", ");
     }
+    header_str[MAX(strlen(header_str)-2,0)] = 0; // remove last ", "
     setHeader(response, OPTIONS_ALLOW_HEADER, header_str);
     return SUCCESSFUL;
 }

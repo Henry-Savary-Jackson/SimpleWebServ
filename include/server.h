@@ -49,6 +49,7 @@ enum http_handler_result{
   METADATA_ERROR,
   SCAN_BODY_ERROR,
   HTTP_ERROR,
+  NOT_FOUND_ERROR,
   SUCCESSFUL,
 };
 
@@ -69,17 +70,16 @@ typedef struct {
   RequestFilter* tail;
 } RequestFilterChain;
 
-typedef int (*servletCallback)( HTTPRequest* request, HTTPResponse* response ,void* handlerObj);
+typedef struct {
+  enum http_method method;
+  CORSArgs cors; // cors args specifically for that, kept here for simplicity's sake
+  RequestFilterChain filterChain; // a filter chain for a particular http method
+} RequestHandler;
 
 typedef struct {
-  RequestFilterChain getFilterChain;
-  RequestFilterChain deleteFilterChain;
-  RequestFilterChain putFilterChain;
-  RequestFilterChain postFilterChain;
-  RequestFilterChain headFilterChain;
+  RequestHandler handlers[HTTP_NUM_SUPPORTED_METHODS-1];// we dont handle the OPTIONS method, other global filter handle this
   void* handlerObject;
   Path prefixPattern;
-  CORSArgs cors;
   RequestFilterChain filterChain; // custom filters specfic for each route
 }Route;
 
@@ -101,13 +101,20 @@ typedef struct
 
 
 extern thread_local Route* current_route;
+extern thread_local RequestHandler * current_handler ;
+extern CORSArgs glblCORS ;
 
 void initRequestFilter(RequestFilter* filter, filterChainHandle callback, void* args);
 void setNextRequestFilter(RequestFilter* filter, RequestFilter* next);
 
+
+void initRequestHandler(RequestHandler* handler, enum http_method method);
+
 void initRequestFilterChain(RequestFilterChain* filter);
+int chainFilterHandler(RequestHandler* handler,filterChainHandle next, void* args);
 int chainFilter(RequestFilterChain* filterChain,filterChainHandle next, void* args);
 int chainFilters(RequestFilterChain* filterChain,filterChainHandle* filters,void** args, int n_filters);
+enum http_handler_result passRequestToHandler(RequestHandler* handler, HTTPRequest * request, HTTPResponse * response);
 enum http_handler_result passRequestToFilterChain(RequestFilterChain* filterChain, HTTPRequest * request, HTTPResponse * response);
 enum http_handler_result doNextFilter(RequestFilter* filter, HTTPRequest * request, HTTPResponse * response);
 
@@ -116,7 +123,6 @@ enum http_handler_result routingFilter(HTTPRequest * request, HTTPResponse * res
 enum http_handler_result enterRouteFilter(HTTPRequest * request, HTTPResponse * response , void* currentFilter );
 enum http_handler_result globalOptionsFilter(HTTPRequest * request, HTTPResponse * response , void* currentFilter );
 enum http_handler_result optionsFilter(HTTPRequest * request, HTTPResponse * response , void* currentFilter );
-enum http_handler_result gotoHandleFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter);
 enum http_handler_result replacePathPrefixFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter);
 enum http_handler_result setAllowHeader(HTTPResponse* response, Route* route);
 
@@ -131,13 +137,13 @@ void shutDownServer(Server* server);
 
 
 void initRouter(Router *router);
-void initRoute(Route* route, Path prefixPattern, enum http_method * supportedMethods, int numSupportedMethods);
+void initRoute(Route* route, Path prefixPattern);
 void addRoute(Router* router, Route* handler );
-int longestPrefixMatch(Router* router, HTTPRequest* request, Route** chosenRoute);
-int checkHTTPMethod(Route *route, HTTPRequest *request);
+int longestPrefixMatch(Router* router, HTTPRequest* request, Route** chosenRoute, RequestHandler** chosenHandler);
+int checkHTTPMethod(Route *route, enum http_method method);
+enum http_method getIntendedHTTPMethod(HTTPRequest* request);
 void addFileSystemHandlerServer(Server* server, FileSystemHandler* handler);
 
-Route getPublicFSHandlerObj(FileSystemHandler *fsHandler);
 Route getFSHandlerRoute(FileSystemHandler *fsHandler);
 
 enum http_handler_result handleRequestRouter(Route* route, HTTPRequest* request, HTTPResponse* response);

@@ -42,7 +42,7 @@ function convertLineToFileData(line:string){
 
 export async function listDirectory(path:string, dir_name:string) : Promise<FileData[]> {
 
-    let response = await axios.get(`${path}/${dir_name}`, { params: { list: "true" }, withCredentials: true })
+    let response = await axios.get(`${path}/${dir_name}`, { params: { list: "true" }, withCredentials: false })
 
     let files : FileData[] = response.data.split("\n").map(convertLineToFileData)
 
