@@ -80,5 +80,6 @@ enum http_handler_result setAllowHeader(HTTPResponse* response, Route* route){
     }
     header_str[MAX(strlen(header_str)-2,0)] = 0; // remove last ", "
     setHeader(response, OPTIONS_ALLOW_HEADER, header_str);
+    setHeader(response, ACCESS_CONTROL_METHOD_CORS_HEADER_NAME, header_str);
     return SUCCESSFUL;
 }

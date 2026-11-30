@@ -15,8 +15,10 @@ export interface UIFile extends FileData {
 
 export default function FileElement({ path }: { path: string }) {
 
+    const isRoot = path === webroot
+
     const { file_tree, addFiles } = useContext(FileTreeContext)
-    let [childrenShow, setChildrenShow] = useState<boolean>(false)
+    let [childrenShow, setChildrenShow] = useState<boolean>(isRoot)
     const file: UIFile = file_tree[path]
     if (!file){
         return <></>
@@ -35,14 +37,14 @@ export default function FileElement({ path }: { path: string }) {
             console.log(path)
             !childrenShow && addFiles(path, await listDirectory(path, ""))
         }}>Show children</Button>}
-        <RemoveFileButton filePath={path} />
-        {file.children &&
+        {!isRoot && <RemoveFileButton filePath={path} />}
+        {file.isDir && <AddFileButton path={path} />}
+        {childrenShow && file.children &&
             <Collapse in={childrenShow}>
                 <Stack>
                     {file.children.map((child) => <FileElement path={`${path}/${child}`} />)}
                 </Stack>
             </Collapse>}
-        {file.isDir && <AddFileButton path={path} />}
 
     </Stack>
 }

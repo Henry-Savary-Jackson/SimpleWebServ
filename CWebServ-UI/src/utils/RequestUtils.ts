@@ -54,7 +54,7 @@ export async function postDirectory(path:string, directory_name:string, csrf:str
     let response = await axios.post(`${path}/${directory_name}`, null, { withCredentials: true })
     return response.data
 }
-export async function deleteFile(path:string, file_name:string) {
-    let response = await axios.delete(`${path}/${file_name}`, { withCredentials: true })
+export async function deleteFile(path:string) {
+    let response = await axios.delete(path, { withCredentials: true })
     return response.data
 }
