@@ -79,7 +79,7 @@ int handleDirectoryList(char * path, HTTPRequest *request, HTTPResponse *respons
         }
     }
 
-    setResponseBody(response, buffer.ptr, buffer.size);
+    setResponseBody(response, buffer.ptr, MAX(buffer.size-1,0));
 
     return 0;
 }

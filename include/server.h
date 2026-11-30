@@ -53,7 +53,7 @@ enum http_handler_result{
   SUCCESSFUL,
 };
 
-#define TIMEOUT 1
+#define TIMEOUT 60
 
 
 typedef enum http_handler_result (*filterChainHandle)(HTTPRequest * request, HTTPResponse * response , void* currentFilter   );

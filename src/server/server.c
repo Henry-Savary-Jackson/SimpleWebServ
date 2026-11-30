@@ -164,6 +164,8 @@ void callbackAccept(void *data)
         Server *server;
     } *args = data;
     handleConnection(args->connfd, args->server);
+    shutdown(args->connfd, SHUT_WR);
+    close(args->connfd);
     free(data);
 }
 

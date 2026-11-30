@@ -5,13 +5,16 @@ export default function FileTypeIcon({mimetype}:{mimetype:string}){
 
     const  pattern = /\w+\/(\w+)/gm
     let ext = undefined;
-    let match = mimetype.match(pattern)
+    let match = pattern.exec(mimetype)
 
-    if (match){
-        const [full, extension ] = match
-        ext = extension
+    if (match && match.length > 1){
+        ext =match[1]
+        console.log(match)
+    }else{
+        ext = ""
+        console.log(ext)
     }
 
 
-    return <FileIcon extension={ext}  />;
+    return <div className='icon'><FileIcon   extension={ext} style={{width:"9px", height:"11px"}} {...defaultStyles[ext]} /></div>;
 }

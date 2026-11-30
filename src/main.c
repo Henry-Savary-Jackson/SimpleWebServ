@@ -21,7 +21,7 @@
 #include <unistd.h>
 #define ARENA_IMPLEMENTATION
 #include <arena.h>
-#define MAX_WORKERS 10
+#define MAX_WORKERS 30
 #define PORT 8080
 #define IP_ADDR_SIZE 32
 

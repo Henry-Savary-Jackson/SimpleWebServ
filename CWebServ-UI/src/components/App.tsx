@@ -19,7 +19,6 @@ export default function App() {
     return <MemoryRouter>
         <CSRFProvider>
             <FileTreeProvider>
-                <AddFileModalProvider>
                     <Routes>
                         <Route element={<Login />} path="/login" />
                         <Route element={<SignUp />} path="/signup" />
@@ -28,7 +27,6 @@ export default function App() {
                             />
                         </Route>
                     </Routes>
-                </AddFileModalProvider>
             </FileTreeProvider>
         </CSRFProvider>
     </MemoryRouter>

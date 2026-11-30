@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from "react"
-import { listDirectory, webroot, type FileData } from "../../utils/RequestUtils"
+import { backend_url, listDirectory, webroot, type FileData } from "../../utils/RequestUtils"
 import FileTypeIcon from "./FileTypeIcon"
 import { FileTreeContext } from "../../providers/FileTreeProvider"
 import { Button, Collapse, Stack } from "react-bootstrap"
@@ -7,6 +7,7 @@ import RemoveFileButton from "./RemoveFileButton"
 import styles from "../css/Directory.module.css"
 import AddFileButton from "./AddFileButton"
 
+import "../css/FileIcon.css"
 export interface UIFile extends FileData {
     full_path: string
     children: string[]
@@ -21,14 +22,19 @@ export default function FileElement({ path }: { path: string }) {
         return <></>
     }
 
-    return <Stack>
-        <FileTypeIcon mimetype={file.mimetype} />
-        <span>{file.file_name || "DIR"}</span>
-        <span>{new Date(file.mod_time).toLocaleTimeString()}</span>
-        <Button onClick={async (e) => {
+    let colon_pos = file.mimetype? file.mimetype.indexOf(";")  : undefined;
+    let mimetype = colon_pos && colon_pos != -1 ? file.mimetype.slice(0,colon_pos) : file.mimetype
+    let date = new Date(file.mod_time*1000)
+
+    return <Stack direction="horizontal" gap={2}>
+        {mimetype && <FileTypeIcon mimetype={mimetype} />}
+        <span><a target="_blank" href={`${backend_url}/${file.full_path}`}>{file.file_name || "DIR"}</a></span>
+        <span>{date.toLocaleString()}</span>
+        { file.mimetype  && file.mimetype === "DIR" && <Button onClick={async (e) => {
             setChildrenShow(!childrenShow)
-            !childrenShow && addFiles(path, await listDirectory(path, file.file_name))
-        }}>Show children</Button>
+            console.log(path)
+            !childrenShow && addFiles(path, await listDirectory(path, ""))
+        }}>Show children</Button>}
         <RemoveFileButton filePath={path} />
         {file.children &&
             <Collapse in={childrenShow}>

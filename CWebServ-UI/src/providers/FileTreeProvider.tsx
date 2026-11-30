@@ -32,9 +32,16 @@ export function FileTreeProvider({ children }) {
             case "ADD":
 
                 action.files?.forEach((file) => {
+                    file = {...file}
                     const isRoot = file.file_name === "." && action.path === webroot;
+                    if (file.file_name === "." && !isRoot){
+                        return;
+                    }
                     let file_path = `${action.path}${file.file_name === "." ? "" : "/"+file.file_name}`
                     // add to dict
+                    if (isRoot){
+                        file.file_name = webroot;
+                    }
                     prev[file_path] = { ...file }
                     // update parent with new children
                     if (!isRoot){
@@ -47,14 +54,14 @@ export function FileTreeProvider({ children }) {
             case "DELETE":
                 let file = prev[action.path]
                 // delete file from dict
-                delete prev[action.path]
                 // update parent to no longer list child
                 let parent = prev[file.full_path]
                 prev[file.full_path] = { ...parent, children: parent.children.filter((name) => name === file.file_name) }
                 // delete children if direcotry
                 file.children.forEach((child) => {
-                    delete prev[`${file.full_path}/${file.file_name}/${child}`]
+                    delete prev[`${file.full_path}/${child}`]
                 })
+                delete prev[action.path]
                 break;
             default:
                 break;
@@ -69,7 +76,7 @@ export function FileTreeProvider({ children }) {
     const addFiles = (path: string, files: FileData[]) => {
         dispatchFileTree({
             action: "ADD", path: path, files: files.map((f) => {
-                return { ...f, children: [], full_path: path }
+                return { ...f, children: [], full_path: `${path}/${f.file_name}` }
             }
             )
         })
