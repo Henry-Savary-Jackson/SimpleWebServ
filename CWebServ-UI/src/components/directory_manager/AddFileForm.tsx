@@ -1,6 +1,6 @@
 import { useContext, useState } from "react"
 import { FileTreeContext } from "../../providers/FileTreeProvider"
-import { Alert, Button, Form, FormControl, FormGroup, FormLabel, Modal, ModalBody, ModalDialog, ModalFooter, ModalHeader } from "react-bootstrap"
+import { Alert, Button, Form, FormCheck, FormControl, FormGroup, FormLabel, Modal, ModalBody, ModalDialog, ModalFooter, ModalHeader } from "react-bootstrap"
 import { postDirectory, postFile, type FileData } from "../../utils/RequestUtils"
 import { CSRFContext } from "../../providers/CSRFProvider"
 import { FileModalContext } from "../../providers/AddFileModalProvider"
@@ -32,14 +32,16 @@ export default function addFileForm({ filePath, show}: { filePath: string, show:
                 </FormGroup>
                 <FormGroup>
                     <FormLabel htmlFor="fileInp">File:</FormLabel>
-                    <FormControl id="fileInp" name="fileInp" type="file" onChange={(e) => {
+                    <FormControl disabled={isDir} id="fileInp" name="fileInp" type="file" onChange={(e) => {
                         e.stopPropagation()
-                        setFile((e.currentTarget as HTMLInputElement).files[0])
+                        const file = (e.currentTarget as HTMLInputElement).files[0]
+                        setFile(file)
+                        setFileName(file.name)
                     }} />
                 </FormGroup>
                 <FormGroup>
                     <FormLabel htmlFor="isDirInp">Directory?</FormLabel>
-                    <FormControl name="isDirInp" id="isDirInp" type="checkbox" onChange={(e) => {
+                    <FormCheck name="isDirInp" id="isDirInp" type="switch" onChange={(e) => {
                         e.stopPropagation()
                         setIsDir((e.currentTarget as HTMLInputElement).checked)
                     }} checked={isDir} />
@@ -69,6 +71,7 @@ export default function addFileForm({ filePath, show}: { filePath: string, show:
                     const data = reader.result as ArrayBuffer
                     const newFile : FileData = await postFile(filePath, fileName, data, csrf)
                     addFile(filePath,newFile)
+                    hideModal()
 
                 };
                 reader.readAsArrayBuffer(file)
