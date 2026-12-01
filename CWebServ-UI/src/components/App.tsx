@@ -11,22 +11,25 @@ import { AddFileModalProvider } from "../providers/AddFileModalProvider"
 const ProtectedRoute = () => {
     const location = useLocation();
     let [cookies, setCookie, removeCookie] = useCookies()
-    return(!cookies.username)?<Navigate to="/login" replace state={{from:location}}/> : <Outlet />;
+    return (!cookies.username) ? <Navigate to="/login" replace state={{ from: location }} /> : <Outlet />;
 };
 
 export default function App() {
 
     return <MemoryRouter>
+
         <CSRFProvider>
             <FileTreeProvider>
+                <AddFileModalProvider>
                     <Routes>
                         <Route element={<Login />} path="/login" />
                         <Route element={<SignUp />} path="/signup" />
-                        <Route element={<ProtectedRoute  />} >
+                        <Route element={<ProtectedRoute />} >
                             <Route element={<DirectoryManager />} path="/"
                             />
                         </Route>
                     </Routes>
+                </AddFileModalProvider>
             </FileTreeProvider>
         </CSRFProvider>
     </MemoryRouter>

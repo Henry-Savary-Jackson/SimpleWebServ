@@ -6,7 +6,7 @@ int writeToFile(FILE *file, char *chunk, int size)
 {
     size_t totalWritten = 0;
     size_t nwritten = 0;
-    while (totalWritten < size)
+    while (chunk && totalWritten < size )
     {
         nwritten = fwrite(chunk + totalWritten, 1, size - totalWritten, file);
         if (ferror(file) && errno == EINTR)

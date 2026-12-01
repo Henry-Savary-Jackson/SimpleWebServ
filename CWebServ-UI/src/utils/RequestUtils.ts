@@ -52,7 +52,7 @@ export async function listDirectory(path:string, dir_name:string) : Promise<File
 
 export async function postDirectory(path:string, directory_name:string, csrf:string) {
     let response = await axios.post(`${path}/${directory_name}`, null, { withCredentials: true })
-    return response.data
+    return convertLineToFileData(response.data)
 }
 export async function deleteFile(path:string) {
     let response = await axios.delete(path, { withCredentials: true })

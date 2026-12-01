@@ -321,7 +321,7 @@ enum http_handler_result handlePOSTFile(HTTPRequest *request, HTTPResponse *resp
     {
         unlink(pathStr);
         ret = mkdir(pathStr, 0777);
-        goto finish;
+        goto file_line;
     }
 
     ret = handleRequestContentEncoding(request, response, handler);
@@ -341,7 +341,7 @@ enum http_handler_result handlePOSTFile(HTTPRequest *request, HTTPResponse *resp
         goto finish;
     }
 
-
+file_line:
     int count  =  0;
     char line [PATH_MAX];
     ret = createFileLine(pathStr, line, &count);

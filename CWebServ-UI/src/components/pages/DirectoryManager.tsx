@@ -4,12 +4,15 @@ import { listDirectory, webroot } from "../../utils/RequestUtils";
 import FileElement from "../directory_manager/FileElement";
 import { Stack } from "react-bootstrap";
 import { useCookies } from "react-cookie";
+import AddFileForm from "../directory_manager/AddFileForm";
+import { FileModalContext } from "../../providers/AddFileModalProvider";
 
 
 
 function DirectoryManager() {
     let [cookies, setCookie, removeCookie] = useCookies()
     const { file_tree, addFiles } = useContext(FileTreeContext)
+    const { show, current_path } = useContext(FileModalContext)
     let username = cookies.username
     useEffect(() => {
         async function fetchFiles() {
@@ -19,8 +22,10 @@ function DirectoryManager() {
         fetchFiles()
     }, [])
 
-    return <Stack direction="vertical"><span>Hello {username}</span>
-        <FileElement path={webroot} />
-    </Stack>
+    return <>
+        <AddFileForm show={show} filePath={current_path} />
+        <Stack direction="vertical"><span>Hello {username}</span>
+            <FileElement path={webroot} />
+        </Stack></>
 }
 export default DirectoryManager

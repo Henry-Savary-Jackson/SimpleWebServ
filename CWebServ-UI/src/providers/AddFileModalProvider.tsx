@@ -4,6 +4,7 @@ import AddFileForm from "../components/directory_manager/AddFileForm";
 
 export interface FileModalAPI {
     current_path: string;
+    show:boolean,
     showModal: (current_path: string) => void
     hideModal: () => void
 
@@ -11,6 +12,7 @@ export interface FileModalAPI {
 
 export var FileModalContext = createContext<FileModalAPI>({
     current_path: webroot,
+    show:false,
     showModal: (current_path: string) => { },
     hideModal: () => { },
 })
@@ -23,8 +25,7 @@ export function AddFileModalProvider({children}){
     const hideModal = ()=>{setShow(false); setPath(webroot)}
 
 
-    return <FileModalContext.Provider value={{current_path:path, showModal, hideModal}}>
-        <AddFileForm show={show} filePath={path}/>
+    return <FileModalContext.Provider value={{current_path:path,show, showModal, hideModal}}>
         {children}
     </FileModalContext.Provider>
 }

@@ -24,22 +24,22 @@ export default function addFileForm({ filePath, show}: { filePath: string, show:
         <ModalBody>
             <Form>
                 <FormGroup>
-                    <FormLabel htmlFor="fileInp"></FormLabel>
-                    <FormControl id="fileName" type="text" onChange={(e) => {
+                    <FormLabel htmlFor="fileName">File name:</FormLabel>
+                    <FormControl id="fileName" name="fileName" type="text" onChange={(e) => {
                         e.stopPropagation()
                         setFileName(e.target.value)
                     }} value={fileName} />
                 </FormGroup>
                 <FormGroup>
-                    <FormLabel htmlFor="fileInp"></FormLabel>
-                    <FormControl id="fileInp" type="file" onChange={(e) => {
+                    <FormLabel htmlFor="fileInp">File:</FormLabel>
+                    <FormControl id="fileInp" name="fileInp" type="file" onChange={(e) => {
                         e.stopPropagation()
                         setFile((e.currentTarget as HTMLInputElement).files[0])
                     }} />
                 </FormGroup>
                 <FormGroup>
-                    <FormLabel htmlFor="isDirInp"></FormLabel>
-                    <FormControl id="isDirInp" type="checkbox" onChange={(e) => {
+                    <FormLabel htmlFor="isDirInp">Directory?</FormLabel>
+                    <FormControl name="isDirInp" id="isDirInp" type="checkbox" onChange={(e) => {
                         e.stopPropagation()
                         setIsDir((e.currentTarget as HTMLInputElement).checked)
                     }} checked={isDir} />
@@ -66,7 +66,7 @@ export default function addFileForm({ filePath, show}: { filePath: string, show:
                 }
                 const reader = new FileReader()
                 reader.onload = async (e) => {
-                    const data = e.target.result as ArrayBuffer
+                    const data = reader.result as ArrayBuffer
                     const newFile : FileData = await postFile(filePath, fileName, data, csrf)
                     addFile(filePath,newFile)
 

@@ -143,7 +143,7 @@ int transferCodingFilter(HTTPRequest *request, HTTPResponse *response, void *arg
         break;
 
     case IDENTITY_ENCODING:
-        return 0;
+        return scanBody(request);
     case GZIP:
     case DEFLATE:
         ret = scanBody(request);
