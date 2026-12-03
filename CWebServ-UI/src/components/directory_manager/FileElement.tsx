@@ -5,20 +5,20 @@ import { FileTreeContext } from "../../providers/FileTreeProvider"
 import { Button, Collapse, Stack } from "react-bootstrap"
 import RemoveFileButton from "./RemoveFileButton"
 import AddFileButton from "./AddFileButton"
-
+import {ChevronRight} from "lucide-react"
 import "../css/FileIcon.css"
 import "../css/Directory.css"
 export interface UIFile extends FileData {
     full_path: string
     children: string[]
+    showChildren : boolean
 };
 
 export default function FileElement({ path }: { path: string }) {
 
     const isRoot = path === webroot
 
-    const { file_tree, addFiles } = useContext(FileTreeContext)
-    let [childrenShow, setChildrenShow] = useState<boolean>(isRoot)
+    const { file_tree, addFiles , toggleChildren} = useContext(FileTreeContext)
     const file: UIFile = file_tree[path]
     if (!file) {
         return <></>
@@ -33,16 +33,15 @@ export default function FileElement({ path }: { path: string }) {
         {mimetype && <FileTypeIcon mimetype={mimetype} />}
         <span><a target="_blank" href={`${backend_url}/${file.full_path}`}>{file.file_name || "DIR"}</a></span>
         <span>{date.toLocaleString()}</span>
-        {file.mimetype && file.mimetype === "DIR" && <Button onClick={async (e) => {
-            setChildrenShow(!childrenShow)
-            console.log(path)
-            !childrenShow && addFiles(path, await listDirectory(path, ""))
-        }}>Show children</Button>}
+        {mimetype && mimetype === "DIR" && <Button onClick={async (e) => {
+           toggleChildren(path)
+            !file.showChildren && addFiles(path, await listDirectory(path, ""))
+        }}><ChevronRight className={file.showChildren ? "drop-down-active" : "drop-down-inactive" } size={30}/></Button>}
         {!isRoot && <RemoveFileButton filePath={path} />}
         {file.isDir && <AddFileButton path={path} />}
     </Stack>
         {file.children &&
-            <Collapse   in={childrenShow}>
+            <Collapse in={file.showChildren}>
                 <Stack style={{paddingLeft:"10rem"}} className=".folder-cont">
 
                     {file.children.map((child) => <FileElement path={`${path}/${child}`} />)}

@@ -14,3 +14,13 @@
     justify-content: start;
     align-items: center;
 }
+
+.drop-down-active{
+    rotate: 90deg;
+    transition: rotate 0.15s ;
+}
+
+.drop-down-inactive{
+    rotate: 0deg;
+    transition: rotate 0.15s ;
+}

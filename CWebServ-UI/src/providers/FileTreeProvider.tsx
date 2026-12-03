@@ -9,18 +9,20 @@ interface FileTreeAPI {
     deleteFile: (path: string) => void
     addFile: (path: string, file: FileData) => void
     addFiles: (path: string, files: FileData[]) => void
+    toggleChildren: (path:string) => void
 }
 
 export var FileTreeContext = createContext<FileTreeAPI>({
     file_tree: {},
     deleteFile: (path: string) => { },
     addFile: (path: string, file: FileData) => { },
-    addFiles: (path: string, files: FileData[]) => { }
+    addFiles: (path: string, files: FileData[]) => { },
+    toggleChildren: (path:string) => { }
 });
 
 interface FileAction {
     path: string
-    action: "FETCH" | "ADD" | "DELETE"
+    action: "FETCH" | "ADD" | "DELETE" | "TOGGLE"
     files?: UIFile[]
     filename?: string;
 };
@@ -41,6 +43,7 @@ export function FileTreeProvider({ children }) {
                     // add to dict
                     if (isRoot){
                         file.file_name = webroot;
+                        file.showChildren = true;
                     }
                     prev[file_path] = { ...file }
                     // update parent with new children
@@ -63,6 +66,10 @@ export function FileTreeProvider({ children }) {
                 })
                 delete prev[action.path]
                 break;
+            case "TOGGLE":
+                let file_toggle = prev[action.path]
+                prev[action.path] = {...file_toggle, showChildren:!file_toggle.showChildren}
+                break
             default:
                 break;
         }
@@ -76,7 +83,7 @@ export function FileTreeProvider({ children }) {
     const addFiles = (path: string, files: FileData[]) => {
         dispatchFileTree({
             action: "ADD", path: path, files: files.map((f) => {
-                return { ...f, children: [], full_path: `${path}/${f.file_name}` }
+                return { ...f, children: [], full_path: `${path}/${f.file_name}`, showChildren:false }
             }
             )
         })
@@ -84,8 +91,10 @@ export function FileTreeProvider({ children }) {
 
     const addFile = (path: string, file: FileData) => { addFiles(path, [file]) }
 
+    const toggleChildren = (path: string) => {dispatchFileTree({action:"TOGGLE", path:path})}
 
-    return <FileTreeContext.Provider value={{ addFiles, addFile, file_tree, deleteFile }}>
+
+    return <FileTreeContext.Provider value={{ addFiles, addFile, file_tree, deleteFile, toggleChildren }}>
         {children}
     </FileTreeContext.Provider>
 
