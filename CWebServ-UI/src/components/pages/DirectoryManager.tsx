@@ -24,7 +24,7 @@ function DirectoryManager() {
 
     return <>
         <AddFileForm show={show} filePath={current_path} />
-        <Stack direction="vertical"><h1 style={{justifyContent:"center"}}>Hello {username}</h1>
+        <Stack direction="vertical"><h1 style={{width:"100%",justifyContent:"center"}}>Hello {username}</h1>
             <FileElement path={webroot} />
         </Stack></>
 }

@@ -35,7 +35,7 @@ export default function FileElement({ path }: { path: string }) {
         <span>{date.toLocaleString()}</span>
         {mimetype && mimetype === "DIR" && <Button onClick={async (e) => {
            toggleChildren(path)
-            !file.showChildren && addFiles(path, await listDirectory(path, ""))
+            !file.showChildren && !file.children && addFiles(path, await listDirectory(path, ""))
         }}><ChevronRight className={file.showChildren ? "drop-down-active" : "drop-down-inactive" } size={30}/></Button>}
         {!isRoot && <RemoveFileButton filePath={path} />}
         {file.isDir && <AddFileButton path={path} />}
