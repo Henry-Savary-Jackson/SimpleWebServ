@@ -27,12 +27,12 @@ A simple web server made (mostly, with the help of some libraries) from scratch 
 - [ ] Support for HTTP caching 
     - [ ] Usinge Modified Date
 - [ ] Frontend
-    - [ ] Login, sign up
+    - [x] Login, sign up
     - [ ] Manage users
         - [ ] add user
         - [ ] delete user
-    - [ ] View folder contents
-    - [ ] modify folder contents
+    - [x] View folder contents
+    - [x] modify folder contents
 
 - [ ] Pass unit tests  
     - [ ] Test against directory traversal
