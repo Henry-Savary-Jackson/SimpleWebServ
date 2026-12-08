@@ -5,6 +5,8 @@
 #include "http.h"
 #include "threadpool.h"
 #include <netinet/in.h>
+#include <stdio.h>
+#include <sys/stat.h>
 #include <threads.h>
 
 extern thread_local Arena arena ;
@@ -55,6 +57,7 @@ enum http_handler_result{
 
 #define TIMEOUT 60
 
+#define ALLOWED_ORIGIN "http://localhost:5173"
 
 typedef enum http_handler_result (*filterChainHandle)(HTTPRequest * request, HTTPResponse * response , void* currentFilter   );
 
@@ -99,14 +102,24 @@ typedef struct
 }Server;
 
 
+typedef struct {
+  char * path;
+  FILE* stream;
+  struct stat stat_metadata;
+  int f_errno;
+  bool exists;
+  char* mode;
+} RequestFile;
 
 extern thread_local Route* current_route;
 extern thread_local RequestHandler * current_handler ;
+extern thread_local RequestFile current_file ;
 extern CORSArgs glblCORS ;
 
 void initRequestFilter(RequestFilter* filter, filterChainHandle callback, void* args);
 void setNextRequestFilter(RequestFilter* filter, RequestFilter* next);
 
+void initRequestFile();
 
 void initRequestHandler(RequestHandler* handler, enum http_method method);
 
@@ -124,6 +137,9 @@ enum http_handler_result enterRouteFilter(HTTPRequest * request, HTTPResponse * 
 enum http_handler_result globalOptionsFilter(HTTPRequest * request, HTTPResponse * response , void* currentFilter );
 enum http_handler_result optionsFilter(HTTPRequest * request, HTTPResponse * response , void* currentFilter );
 enum http_handler_result replacePathPrefixFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter);
+enum http_handler_result findFileFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter);
+enum http_handler_result indexHtmlFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter);
+enum http_handler_result httpCacheFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter);
 enum http_handler_result setAllowHeader(HTTPResponse* response, Route* route);
 
 
@@ -131,6 +147,7 @@ void initServer(Server** server_p, char* host, char* name, char* webroot , int m
 void setServerAddress(Server *server, char *ipAddr, int port) ;
 int bindSocket(Server* server);
 void freeServer(Server* server);
+void resetHandlerThread() ;
 void handleConnection(int connfd, Server *server) ;
 void launch(Server *server) ;
 void shutDownServer(Server* server);

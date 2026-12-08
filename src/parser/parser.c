@@ -36,8 +36,18 @@ int handleQueryParam(char *inStr, void *args)
         perror("invalid query params");
         return -1;
     }
+    char * key_decoded = url_decode(key, strlen(key));
+    if (!key_decoded){
+        perror("invalid url decoding key");
+        return -2;
+    }
+    char * value_decoded = url_decode(value, strlen(value));
+    if (value_decoded){
+        perror("invalid url decoding value");
+        return -3;
+    }
     // add the dictionary
-    setQueryParam(request, key, value);
+    setQueryParam(request, key_decoded, value_decoded);
     return 0;
 }
 

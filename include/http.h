@@ -4,6 +4,8 @@
 #include "cc_hashtable.h"
 #include "utils.h"
 #include <asm-generic/errno-base.h>
+#include <stddef.h>
+#include <sys/types.h>
 #include <zlib.h>
 
 #define CONTENT_LENGTH_HEADER_NAME "Content-Length"
@@ -28,6 +30,8 @@
 #define REQUEST_CORS_HEADER_NAME "Access-Control-Request-Headers"
 #define REQUEST_CORS_METHOD_HEADER_NAME "Access-Control-Request-Method"
 #define OPTIONS_ALLOW_HEADER "Allow"
+#define HTTP_IF_MODIFIED_SINCE "If-Modified-Since"
+#define HTTP_LAST_MODIFIED_SINCE "Last-Modified-Since"
 
 // method
 #define HTTP_METHOD_GET "GET"
@@ -210,7 +214,7 @@ typedef struct
     HTTPRequest *request;
     CC_HashTable *headers;
     CC_HashTable *cookies;
-    int contentLength;
+    size_t contentLength;
     int statusCode;
     char *body;
     char *version;

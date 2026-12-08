@@ -1,3 +1,4 @@
+#define _XOPEN_SOURCE /* See feature_test_macros(7) */
 #include "cc_array.h"
 #include "cc_common.h"
 #include "cc_deque.h"
@@ -13,6 +14,7 @@
 #include <errno.h>
 #include <linux/limits.h>
 #include <server.h>
+#include <stdatomic.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -101,11 +103,7 @@ int chooseContentType(char *path, HTTPRequest *request, HTTPResponse *response)
 }
 
 
-int readChunksIntoFileDecompress(z_streamp strm,
-                                 FILE *file,
-                                 HTTPRequest *request,
-                                 FileSystemHandler *handler
-                                 )
+int readChunksIntoFileDecompress(z_streamp strm, FILE *file, HTTPRequest *request, FileSystemHandler *handler)
 {
     char *chunk = NULL;
     int chunkSize = 0;
@@ -181,17 +179,13 @@ int handleChunkedTransferCoding(FILE *file, HTTPRequest *request, FileSystemHand
         }
         break;
     default:
-        return readChunksIntoFile(file, request, handler );
+        return readChunksIntoFile(file, request, handler);
         // just normal
     }
     return readChunksIntoFileDecompress(&strm, file, request, handler);
 }
 
-int handleTransferCodingRequest(FILE *file,
-                                HTTPRequest *request,
-                                HTTPResponse *response,
-                                FileSystemHandler *handler
-                                )
+int handleTransferCodingRequest(FILE *file, HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler)
 {
     switch (request->transferEncoding)
     {
@@ -202,36 +196,142 @@ int handleTransferCodingRequest(FILE *file,
     }
 }
 
-enum http_handler_result handleDELETEFile(HTTPRequest *request, HTTPResponse *response, void* filter)
+
+enum http_handler_result findFileFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter)
 {
-    FileSystemHandler *handler = current_route->handlerObject;
-    enum http_handler_result ret = SUCCESSFUL;
+    if (!current_route)
+    {
+        return HTTP_ERROR;
+    }
+    bool tryAgain = false;
+
     char pathStr[PATH_MAX];
     Path *path = &request->uriPath;
-    pathToStr(path, pathStr);
 
-    if (access(pathStr, F_OK))
+    pathToStr(path, pathStr);
+    current_file.path = custom_strdup(pathStr);
+
+    current_file.exists = (bool)access(pathStr, F_OK);
+
+    RequestFilter *filter = currentFilter;
+    char *mode = filter->args;
+    current_file.mode = mode;
+    if (mode == NULL)
+    { // if the mode given is NULL, interpret as chain not requiring a file handle
+        goto stat_file;
+    }
+    do
     {
-        makeNotFound(response, "File not found!");
-        ret = HTTP_ERROR;
-        goto end;
+        current_file.stream = fopen(pathStr, mode);
+        if (current_file.stream == NULL)
+        {
+            current_file.f_errno = errno;
+            switch (errno)
+            {
+            case EPERM:
+                makeNotFound(response, "Server has insufficient permission to get a file handle!");
+                return HTTP_ERROR;
+            case EINTR:
+                tryAgain = true;
+                continue;
+            default:
+                break;
+            }
+        }
+        tryAgain = false;
+    } while (tryAgain);
+
+
+stat_file:
+
+    if (current_file.exists)
+    {
+        if (stat(pathStr, &current_file.stat_metadata))
+        {
+            makeServerError(response, "Unable to stat file!");
+            return HTTP_ERROR;
+        }
     }
 
-    struct stat stat_res;
+    return doNextFilter(currentFilter, request, response);
+}
 
-    stat(pathStr, &stat_res);
 
-    bool isDir = S_ISDIR(stat_res.st_mode);
+enum http_handler_result indexHtmlFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter)
+{
 
-    ret = isDir ? rmdir(pathStr) : unlink(pathStr);
+    if (current_file.exists && current_file.f_errno == EISDIR && !getQueryParam(request, "list"))
+    {
+        RequestFilter *filter = currentFilter;
+
+        // append index.html
+        addToPath(&request->uriPath, "index.html");
+        filter->args = current_file.mode; // TODO : genuinely wtf is this
+        return findFileFilter(request,
+                              response,
+                              filter); // replace filter with findFIleFilter, but contune along fitler chain
+    }
+    return doNextFilter(currentFilter, request, response);
+}
+enum http_handler_result httpCacheFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter)
+{
+    if (current_file.exists)
+    {
+        long file_mod_timestamp = current_file.stat_metadata.st_mtime; // in seconds
+        char *if_mod_time_str = getHeader(request, HTTP_IF_MODIFIED_SINCE);
+
+        if (!if_mod_time_str)
+        {
+            goto end;
+        }
+
+        // convert header into a unix timestamp
+        struct tm request_time_info;
+        char *ret = strptime(if_mod_time_str, "%a, %d %b %Y %H:%M:%S %Z", &request_time_info);
+        time_t request_timestamp = mktime(&request_time_info); // seconds
+
+        // give the response header of last modified
+        char timestr[PATH_MAX];
+        struct tm *file_tm = localtime(&file_mod_timestamp);
+        strftime(timestr, PATH_MAX, "%a, %d %b %Y %H:%M:%S %Z", file_tm);
+        setHeader(response, HTTP_LAST_MODIFIED_SINCE, timestr);
+
+        if (request_timestamp < file_mod_timestamp)
+        {
+            // modified, so no cacheing
+            goto end;
+        }
+
+        response->statusCode = HTTP_NOT_MODIFIED;
+        response->body = NULL;
+        return SUCCESSFUL;
+    }
+end:
+    return doNextFilter(currentFilter, request, response);
+}
+
+enum http_handler_result handleDELETEFile(HTTPRequest *request, HTTPResponse *response, void *filter)
+{
+    if (!current_file.exists)
+    {
+        makeNotFound(response, "File not found!");
+        return HTTP_ERROR;
+    }
+
+    bool isDir = S_ISDIR(current_file.stat_metadata.st_mode);
+
+    int ret = isDir ? rmdir(current_file.path) : unlink(current_file.path);
+    if (ret ){
+        makeServerError(response, "Unable to delete file!");
+        return HTTP_ERROR;
+    }
 
     response->statusCode = HTTP_OK;
     response->contentEncoding = IDENTITY_ENCODING;
     response->transferEncoding = IDENTITY_ENCODING;
-
-    sendResponse(response, connection.connfd);
+    response->body = NULL;
 end:
-    return ret;
+    return SUCCESSFUL;
 }
 
 
@@ -265,44 +365,42 @@ int handleRequestContentEncoding(HTTPRequest *request, HTTPResponse *response, F
 
     return 0;
 }
+enum http_handler_result handlePUTFile(HTTPRequest *request, HTTPResponse *response, void *filter){
+    if (!current_file.exists)
+    {
+        makeNotFound(response, "File not found!");
+        return HTTP_ERROR;
+    }
+    char* newName = getQueryParam(request, "rename_to");
 
-enum http_handler_result handlePOSTFile(HTTPRequest *request, HTTPResponse *response, void * filter)
+    bool isDir = S_ISDIR(current_file.stat_metadata.st_mode);
+
+    int ret = rename(current_file.path, newName);
+    if (ret ){
+        makeServerError(response, "Unable to rename file!");
+        return HTTP_ERROR;
+    }
+    response->statusCode = HTTP_OK;
+    response->contentEncoding = IDENTITY_ENCODING;
+    response->transferEncoding = IDENTITY_ENCODING;
+    response->body = NULL;
+end:
+    return SUCCESSFUL;
+}
+
+enum http_handler_result handlePOSTFile(HTTPRequest *request, HTTPResponse *response, void *filter)
 {
 
     FileSystemHandler *handler = current_route->handlerObject;
-    FILE *openedFile = NULL;
-    Path *path = &request->uriPath;
-    char pathStr[PATH_MAX];
     enum http_handler_result ret = SUCCESSFUL;
-    do
-    {
-        pathToStr(path, pathStr);
-        openedFile = fopen(pathStr, "w+");
-        if (openedFile == NULL)
-        {
-            bool tryAgain = false;
 
-            switch (errno)
-            {
-            case EINTR:
-                // process was just handling a signal, unlikely to happen
-                tryAgain = true;
-                break;
-            default:
-                break;
-            }
-        }
-    } while (openedFile == NULL);
-
-    if (!openedFile)
+    if (current_file.stream == NULL)
     {
-        // still null, it failed, send response back
-        makeNotFound(response, "File not found!");
-        ret = -1;
-        goto finish;
+        return makeServerError(response, "Unable to get file handle!");
+        return HTTP_ERROR;
     }
 
-    ret = handleTransferCodingRequest(openedFile, request, response, handler);
+    ret = handleTransferCodingRequest(current_file.stream, request, response, handler);
 
     if (ret > 0)
     {
@@ -319,8 +417,8 @@ enum http_handler_result handlePOSTFile(HTTPRequest *request, HTTPResponse *resp
 
     if (request->contentLength == 0)
     {
-        unlink(pathStr);
-        ret = mkdir(pathStr, 0777);
+        unlink(current_file.path);
+        ret = mkdir(current_file.path, 0777);
         goto file_line;
     }
 
@@ -332,7 +430,7 @@ enum http_handler_result handlePOSTFile(HTTPRequest *request, HTTPResponse *resp
         goto finish;
     }
     // if you didnt using chunked, then start writing the final body
-    ret = writeToFile(openedFile, request->body, request->contentLength);
+    ret = writeToFile(current_file.stream, request->body, request->contentLength);
 
     if (ret)
     {
@@ -342,10 +440,11 @@ enum http_handler_result handlePOSTFile(HTTPRequest *request, HTTPResponse *resp
     }
 
 file_line:
-    int count  =  0;
-    char line [PATH_MAX];
-    ret = createFileLine(pathStr, line, &count);
-    if (ret <0 ){
+    int count = 0;
+    char line[PATH_MAX];
+    ret = createFileLine(current_file.path, line, &count);
+    if (ret < 0)
+    {
         makeServerError(response, "Failed to stat the file!");
         goto finish;
     }
@@ -353,10 +452,6 @@ file_line:
     setResponseBody(response, line, count);
 
 finish:
-    if (openedFile)
-    {
-        fclose(openedFile);
-    }
     return ret;
 }
 
@@ -372,7 +467,7 @@ int sendChunkCompressed(z_stream *strm, char *chunk, int size, int connfd, bool 
 
     while (strm->avail_in > 0)
     {
-        ulong n_compressed = compressStream(strm, eof);
+        unsigned long n_compressed = compressStream(strm, eof);
 
         if (n_compressed > sizeof(outChunk))
         {
@@ -390,69 +485,53 @@ int sendChunkCompressed(z_stream *strm, char *chunk, int size, int connfd, bool 
 }
 
 
-int readFileIntoBody(FILE *file, HTTPResponse *response,  size_t size)
+int readFileIntoBody(FILE *file, HTTPResponse *response, size_t size)
 {
-    GrowingBuffer bodyBuffer;
-    const size_t CHUNK_SIZE_BODY = 1 << 18;
-    char chunk[CHUNK_SIZE_BODY];
-    initGrowingBuffer(&bodyBuffer, CHUNK_SIZE_BODY);
-    int ret = 0;
-
-    while (!feof(file) && size > bodyBuffer.size )
+    char *data = custom_alloc(size);
+    int numRead = readFromFile(file, data, size);
+    if (numRead < 0)
     {
-        int numRead = readFromFile(file, chunk,MIN( sizeof(chunk) , size-bodyBuffer.size ));
-        if (numRead < 0)
-        {
-            return numRead;
-        }
-        appendGrowingBuffer(&bodyBuffer, chunk, numRead);
+        return numRead;
     }
-    response->body = bodyBuffer.ptr;
-    response->contentLength = bodyBuffer.size;
+    response->body = data;
+    response->contentLength = (int)size;
     return 0;
 }
 
-enum http_handler_result handleHEADFile(HTTPRequest *request, HTTPResponse *response, void * filter )
+enum http_handler_result handleHEADFile(HTTPRequest *request, HTTPResponse *response, void *filter)
 {
 
-    FileSystemHandler *handler= current_route->handlerObject;
-    Path *path = &request->uriPath;
-    char pathStr[PATH_MAX];
-    pathToStr(path, pathStr);
+    FileSystemHandler *handler = current_route->handlerObject;
 
-    if (access(pathStr, F_OK) == -1)
+    if (!current_file.exists)
     {
         makeNotFound(response, "Not found!");
         return -1;
     }
 
-    struct stat file_stat;
-
-    int stat_res = stat(pathStr, &file_stat);
-    if (stat_res)
-    {
-        makeServerError(response, "Error analyzing file");
-        return -1;
-    }
-
-    bool isDir = S_ISDIR(file_stat.st_mode);
+    bool isDir = S_ISDIR(current_file.stat_metadata.st_mode);
 
     if (!isDir)
     {
         setHeader(response, ACCEPT_RANGE_HEADER_NAME, "bytes");
-        char *mimeStr = getMimeTypeForFile(pathStr);
+        char *mimeStr = getMimeTypeForFile(current_file.path);
         setHeader(response, CONTENT_TYPE_HEADER_NAME, mimeStr);
-        response->contentLength = (int)file_stat.st_size;
+        response->contentLength = current_file.stat_metadata.st_size;
     }
     else
     {
+        response->body = NULL;
         response->contentLength = 0;
     }
 
     return 0;
 }
 
-int handleGETRanged(FILE *openedFile, struct stat * file_stat, HTTPRequest *request, HTTPResponse *response, char *rangeStr)
+int handleGETRanged(FILE *openedFile,
+                    struct stat *file_stat,
+                    HTTPRequest *request,
+                    HTTPResponse *response,
+                    char *rangeStr)
 {
     int ret = 0;
     CC_Array *listRanges;
@@ -462,7 +541,7 @@ int handleGETRanged(FILE *openedFile, struct stat * file_stat, HTTPRequest *requ
     ret = decodeRanges(rangeStr, file_stat, listRanges);
     if (ret)
     {
-        makeRangeUnSatisfiable(response,"Range not satisfiable", file_stat->st_size);
+        makeRangeUnSatisfiable(response, "Range not satisfiable", file_stat->st_size);
         return ret;
     }
     Range *rangeInitial = NULL;
@@ -472,15 +551,15 @@ int handleGETRanged(FILE *openedFile, struct stat * file_stat, HTTPRequest *requ
     {
         rangeInitial->end = rangeInitial->start + MAX_REQ_SIZE;
     }
-    int seek_ret = fseeko(openedFile, (long)rangeInitial->start, SEEK_SET);
-    size_t offset = ftello(openedFile);
+    int seek_ret = fseek(openedFile, (long)rangeInitial->start, SEEK_SET);
+    size_t offset = ftell(openedFile);
     assert(offset == rangeInitial->start);
     if (seek_ret)
     {
         return -2;
     }
 
-    ret = readFileIntoBody(openedFile, response, rangeInitial->end-rangeInitial->start+1);
+    ret = readFileIntoBody(openedFile, response, rangeInitial->end - rangeInitial->start + 1);
     if (ret)
     {
         makeServerError(response, "Unable to read the file!");
@@ -489,78 +568,31 @@ int handleGETRanged(FILE *openedFile, struct stat * file_stat, HTTPRequest *requ
     response->statusCode = HTTP_PARTIAL_CONTENT;
 
     char contentRangeS[128];
-    snprintf(contentRangeS,sizeof(contentRangeS), "bytes %ld-%ld/%ld", rangeInitial->start, rangeInitial->end, file_stat->st_size);
+    snprintf(contentRangeS,
+             sizeof(contentRangeS),
+             "bytes %ld-%ld/%ld",
+             rangeInitial->start,
+             rangeInitial->end,
+             file_stat->st_size);
     setHeader(response, CONTENT_RANGE_HEADER_NAME, contentRangeS);
 
     return 0;
 }
 
-enum http_handler_result handleGETFile(HTTPRequest *request, HTTPResponse *response, void * filter)
+enum http_handler_result handleGETFile(HTTPRequest *request, HTTPResponse *response, void *filter)
 {
 
-    FileSystemHandler *handler= current_route->handlerObject;
-
-    FILE *openedFile = NULL;
-    Path *path = &request->uriPath;
-    char pathStr[PATH_MAX];
     enum http_handler_result ret = SUCCESSFUL;
 
-    do
-    {
-        pathToStr(path, pathStr);
-        openedFile = fopen(pathStr, "r+");
-        if (openedFile == NULL)
-        {
-            bool tryAgain = false;
-            //
-            switch (errno)
-            {
-            case ENOTDIR:
-            case EPERM:
-                makeNotFound(response, "Server has insufficient permission to read the file!");
-                ret = HTTP_ERROR;
-                goto error;
-            case EISDIR:
-                char *valueList = getQueryParam(request, "list");
-                if (valueList)
-                {
-                    ret = handleDirectoryList(pathStr, request, response, handler);
-                    goto closefile;
-                }
-
-                tryAgain = true;
-                handleDirectory(path, request, response, handler);
-                break;
-            case EINTR:
-                // process was just handling a signal, unlikely to happen
-                tryAgain = true;
-                break;
-            default:
-                break;
-            }
-            if (!tryAgain)
-            {
-                break;
-            }
-        }
-    } while (openedFile == NULL);
-
-    if (!openedFile)
-    {
-        // still null, it failed, send response back
-        handleNotFound(path, request, response, handler);
-        ret = NOT_FOUND_ERROR;
-        goto error;
-    }
     // test if file exists
-    if (access(pathStr, F_OK) == -1)
+    if (!current_file.exists && current_file.stream == NULL)
     {
         ret = NOT_FOUND_ERROR;
         makeNotFound(response, "File doesn't exist!");
         goto error;
     }
 
-    if (chooseContentType(pathStr, request, response))
+    if (chooseContentType(current_file.path, request, response))
     {
 
         ret = HTTP_ERROR;
@@ -569,20 +601,19 @@ enum http_handler_result handleGETFile(HTTPRequest *request, HTTPResponse *respo
     }
     setHeader(response, ACCEPT_RANGE_HEADER_NAME, "bytes");
 
-    struct stat fstat;
-    stat(pathStr, &fstat);
 
     char *rangeHeader = getHeader(request, RANGE_HEADER_NAME);
-    if (rangeHeader )
+    if (rangeHeader)
     {
-        if ((ret = handleGETRanged(openedFile,&fstat,  request, response, rangeHeader))){
+        if ((ret = handleGETRanged(current_file.stream, &current_file.stat_metadata, request, response, rangeHeader)))
+        {
             goto error;
         }
 
-        goto closefile;
+        return ret;
     }
 
-    ret = readFileIntoBody(openedFile, response,  fstat.st_size );
+    ret = readFileIntoBody(current_file.stream, response, current_file.stat_metadata.st_size);
     if (ret)
     {
         makeServerError(response, "Failed to read file!");
@@ -590,16 +621,10 @@ enum http_handler_result handleGETFile(HTTPRequest *request, HTTPResponse *respo
     }
 
 
-closefile:
-    if (openedFile)
-    {
-        fclose(openedFile);
-    }
-    return ret;
 error:
     // any error cleanup
     // the request handler handles sending error responses if need be
-    goto closefile;
+    return ret;
 }
 
 void replacePrefixWithWebroot(HTTPRequest *request, FileSystemHandler *fsHandler)
@@ -613,11 +638,11 @@ void replacePrefixWithWebroot(HTTPRequest *request, FileSystemHandler *fsHandler
 }
 
 
+enum http_handler_result replacePathPrefixFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter)
+{
 
-enum http_handler_result replacePathPrefixFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter){
-
-    RequestFilter* filter = currentFilter;
-    FileSystemHandler* handler =  filter->args;
+    RequestFilter *filter = currentFilter;
+    FileSystemHandler *handler = filter->args;
     replacePrefixWithWebroot(request, handler);
     return doNextFilter(filter, request, response);
 }
@@ -626,22 +651,34 @@ enum http_handler_result replacePathPrefixFilter(HTTPRequest *request, HTTPRespo
 Route getFSHandlerRoute(FileSystemHandler *fsHandler)
 {
     Route route;
-    initRoute(&route, fsHandler->pathPrefix );
+    initRoute(&route, fsHandler->pathPrefix);
     route.handlerObject = fsHandler;
     chainFilter(&route.filterChain, replacePathPrefixFilter, fsHandler);
-    route.handlers[DELETE].cors = (CORSArgs){true, "http://localhost:5173"};
-    route.handlers[POST].cors = (CORSArgs){true, "http://localhost:5173"};
+    route.handlers[DELETE].cors = (CORSArgs){true, ALLOWED_ORIGIN};
+    route.handlers[POST].cors = (CORSArgs){true, ALLOWED_ORIGIN};
 
     chainFilterHandler(&route.handlers[POST], csrfFilter, NULL);
     chainFilterHandler(&route.handlers[POST], authFilter, NULL);
+    chainFilterHandler(&route.handlers[POST], findFileFilter, "w");
     chainFilterHandler(&route.handlers[POST], handlePOSTFile, NULL);
 
     chainFilterHandler(&route.handlers[DELETE], csrfFilter, NULL);
     chainFilterHandler(&route.handlers[DELETE], authFilter, NULL);
+    chainFilterHandler(&route.handlers[DELETE], findFileFilter, NULL); // delete doesnt requrie a file handle
     chainFilterHandler(&route.handlers[DELETE], handleDELETEFile, NULL);
 
-    chainFilterHandler(&route.handlers[GET],handleGETFile,NULL  );
-    chainFilterHandler(&route.handlers[HEAD], handleHEADFile, NULL );
+    chainFilterHandler(&route.handlers[PUT], csrfFilter, NULL);
+    chainFilterHandler(&route.handlers[PUT], authFilter, NULL);
+    chainFilterHandler(&route.handlers[PUT], findFileFilter, NULL);
+    chainFilterHandler(&route.handlers[PUT], handlePUTFile, NULL);
+
+    chainFilterHandler(&route.handlers[GET], findFileFilter, "r+");
+    chainFilterHandler(&route.handlers[GET], indexHtmlFilter, "r+");
+    chainFilterHandler(&route.handlers[GET], handleGETFile, NULL);
+
+    chainFilterHandler(&route.handlers[HEAD], findFileFilter, NULL);
+    chainFilterHandler(&route.handlers[HEAD], indexHtmlFilter, NULL);
+    chainFilterHandler(&route.handlers[HEAD], handleHEADFile, NULL);
 
     return route;
 }

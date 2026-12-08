@@ -148,7 +148,7 @@ Route getLoginRoute(AuthHandler *authHandler)
     Path pathLogin;
     stringToPath(&pathLogin, authHandler->loginURI);
     initRoute(&route, pathLogin );
-    route.handlers[POST].cors =(CORSArgs){.allow_credentials=true, .origin="http://localhost:5173"}; // TODO Make config give the origin for each route
+    route.handlers[POST].cors =(CORSArgs){.allow_credentials=true, .origin=ALLOWED_ORIGIN}; // TODO Make config give the origin for each route
     chainFilterHandler(&route.handlers[POST], loginHandlerCallback , NULL);
     route.handlerObject = authHandler;
 
@@ -164,7 +164,7 @@ Route getSignUpRoute(AuthHandler *authHandler)
     stringToPath(&pathLogin, authHandler->signUpURI);
     initRoute(&route, pathLogin);
     chainFilterHandler(&route.handlers[POST],SignUpHandlerCallback , NULL);
-    route.handlers[POST].cors =(CORSArgs){.allow_credentials=true, .origin="http://localhost:5173"}; // TODO Make config give the origin for each route
+    route.handlers[POST].cors =(CORSArgs){.allow_credentials=true, .origin=ALLOWED_ORIGIN}; // TODO Make config give the origin for each route
     route.handlerObject = authHandler;
     chainFilter(&route.filterChain,csrfFilter , NULL);
     chainFilter(&route.filterChain, authFilter, NULL);

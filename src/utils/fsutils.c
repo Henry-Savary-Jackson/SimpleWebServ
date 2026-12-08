@@ -22,7 +22,7 @@ int writeToFile(FILE *file, char *chunk, int size)
     return 0;
 }
 
-int readFromFile(FILE *file, char *chunk, ulong size)
+int readFromFile(FILE *file, char *chunk, unsigned long size)
 {
     size_t totalRead = 0;
     size_t numRead = 0;

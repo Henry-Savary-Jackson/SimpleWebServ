@@ -4,10 +4,14 @@ cmake_minimum_required(VERSION 3.23)
 project(MyWebServer VERSION 0.1 LANGUAGES C)
 enable_language(C)
 
+
 set(CMAKE_C_STANDARD 23)
-set(CMAKE_C_STANDARD_REQUIRED True)
+set(CMAKE_C_EXTENSIONS ON)
+set(CMAKE_C_STANDARD_REQUIRED OFF)
 set(CMAKE_CXX_STANDARD 23)
-set(CMAKE_CXX_STANDARD_REQUIRED True)
+set(CMAKE_CXX_STANDARD_REQUIRED OFF)
+set(CMAKE_CXX_EXTENSIONS ON)
+
 
 
 set(CMAKE_BUILD_TYPE Debug)
@@ -37,6 +41,7 @@ target_link_libraries(output PRIVATE
     sodium
     uuid
     pthread
+    curl
 )
 # alternative cmake -DCMAKE_BUILD_TYPE=Debug <path and other arguments>
 # create compile commands for intelli sense

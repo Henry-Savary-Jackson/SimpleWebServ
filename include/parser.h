@@ -52,8 +52,8 @@ typedef struct
 
 typedef struct
 {
-    ulong start;
-    ulong end;
+    unsigned long start;
+    unsigned long  end;
 } Range;
 
 
@@ -86,7 +86,7 @@ enum http_stream_status readTrailerSection(HTTPStream *stream, CC_HashTable *tra
 
 /** send body chunks
  */
-int sendChunk(int connfd, char *chunk, ulong size);
+int sendChunk(int connfd, char *chunk, unsigned long size);
 int sendFinalChunk(int connfd);
 int sendTrailerChunk(int connfd, CC_HashTable *trailerParams);
 int sendBodyChunks(int connfd, HTTPResponse *response, int maxChunkSize);
@@ -130,7 +130,7 @@ int decode_zlib(char *data, int inSize, char **output, int *outSize);
 int encode_gzip(char *data, int inSize, char **output, int *outSize);
 int decode_gzip(char *data, int inSize, char **output, int *outSize);
 
-ulong compressStream(z_streamp strm, bool isEOF);
+unsigned long compressStream(z_streamp strm, bool isEOF);
 int inflateChunk(z_streamp strm, int outSize, char *outChunk);
 
 

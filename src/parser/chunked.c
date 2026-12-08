@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <http.h>
 #include <parser.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/socket.h>
@@ -75,7 +76,7 @@ enum http_stream_status readTrailerSection(HTTPStream *stream, CC_HashTable *tra
 
 /** send body chunks
  */
-int sendChunk(int connfd, char *chunk, ulong size)
+int sendChunk(int connfd, char *chunk, unsigned long size)
 
 {
     const int maxSizeHex = 16;
@@ -110,12 +111,12 @@ int sendTrailerChunk(int connfd, CC_HashTable *trailerParams)
 int sendBodyChunks(int connfd, HTTPResponse *response, int maxChunkSize)
 {
     int currentIndex = 0;
-    int contentLength = response->contentLength;
+    size_t contentLength = response->contentLength;
     while (currentIndex < contentLength)
     {
 
-        int nLeft = contentLength - currentIndex;
-        int size = (nLeft >= maxChunkSize) ? maxChunkSize : nLeft;
+        size_t nLeft = contentLength - currentIndex;
+        size_t size = (nLeft >= maxChunkSize) ? maxChunkSize : nLeft;
         int result = sendChunk(connfd, response->body + currentIndex, maxChunkSize);
         if (result)
         {

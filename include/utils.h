@@ -3,6 +3,7 @@
 #include "cc_array.h"
 #include "cc_deque.h"
 #include "memory/cc_dynamic_pool.h"
+#include <curl/curl.h>
 #include <iso646.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -82,11 +83,16 @@ int prefixMatchPaths(Path *prefix, Path *path);
 
 int sendDataTCP(int connfd, char * chunk , int size);
 
-int writeToFile(FILE *file, char *chunk, ulong size);
-int readFromFile(FILE *file, char *chunk, ulong size);
+int writeToFile(FILE *file, char *chunk, unsigned long size);
+int readFromFile(FILE *file, char *chunk, unsigned long size);
 
 
 #define MIN(x,y) ( (x)< (y) ? (x) : (y))
 #define MAX(x,y) ( (x)< (y)? (y) : (x))
 
 void initCCArr(CC_Array ** array_p);
+extern thread_local CURL *curl ;
+
+char * url_encode(char * data, size_t size);
+
+char * url_decode(char * data, size_t size);

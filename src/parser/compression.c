@@ -9,7 +9,7 @@ int encode_zlib(char *data, int inSize, char **output, int *outSize)
     uLongf newSize = compressBound(inSize);
     ;
     *output = custom_alloc(newSize);
-    int result = compress((Bytef *)*output, &newSize, (const Bytef *)data, (uLong)inSize);
+    int result = compress((Bytef *)*output, &newSize, (const Bytef *)data, (unsigned long)inSize);
     switch (result)
     {
     case Z_OK:
@@ -79,7 +79,7 @@ int encode_gzip(char *data, int inSize, char **output, int *outSize)
     strm.avail_out = bound;
 
     // run the deflation algo
-    uLong resultDeflate = deflate(&strm, Z_FINISH);
+    unsigned long resultDeflate = deflate(&strm, Z_FINISH);
     if (resultDeflate != Z_OK && resultDeflate != Z_STREAM_END)
     {
         return -1;
@@ -92,9 +92,9 @@ int encode_gzip(char *data, int inSize, char **output, int *outSize)
 }
 
 
-ulong compressStream(z_streamp strm, bool isEOF)
+unsigned long compressStream(z_streamp strm, bool isEOF)
 {
-    ulong oldAvailOut = strm->avail_out;
+    unsigned long oldAvailOut = strm->avail_out;
     int ret = deflate(strm, isEOF?Z_FINISH : Z_SYNC_FLUSH );
     assert(ret != Z_STREAM_ERROR);
     return oldAvailOut - strm->avail_out;

@@ -9,6 +9,7 @@
 #include "utils.h"
 #include <arpa/inet.h>
 #include <asm-generic/errno.h>
+#include <curl/curl.h>
 #include <errno.h>
 #include <math.h>
 #include <parser.h>
@@ -31,6 +32,7 @@ thread_local Arena arena;
 thread_local Connection connection;
 thread_local Route *current_route = NULL;
 thread_local RequestHandler * current_handler = NULL;
+thread_local RequestFile current_file;
 Arena glblArena;
 CORSArgs glblCORS = {false, "*"};
 
@@ -168,6 +170,7 @@ void callbackAccept(void *data)
     close(args->connfd);
     free(data);
 }
+
 
 void launch(Server *server)
 {
@@ -329,6 +332,19 @@ enum http_handler_result prepareRequest(HTTPRequest *request, HTTPResponse *resp
     return SUCCESSFUL;
 }
 
+void resetHandlerThread() {
+    if (curl){
+        curl_free(curl);
+        curl = curl_easy_init();
+    }
+    memset(&current_user, 0, sizeof(current_user));
+    current_route = NULL;
+    current_handler = NULL;
+    memset(&current_file, 0, sizeof(current_file));
+}
+
+
+
 
 void handleConnection(int connfd, Server *server)
 {
@@ -337,8 +353,8 @@ void handleConnection(int connfd, Server *server)
     while (keepAlive)
     {
         // reset current user
-        memset(&current_user, 0, sizeof(current_user));
-        current_route = NULL;
+        resetHandlerThread();
+        assert(curl);
 
         HTTPRequest request;
         initHTTPRequest(&request);
@@ -363,6 +379,9 @@ void handleConnection(int connfd, Server *server)
     send_resp:
         sendResponse(&response, connfd);
     free_code:
+        if (current_file.stream){
+            fclose(current_file.stream);
+        }
         freeHTTPRequest(&request);
         freeHTTPResponse(&response);
         arena_reset(&arena);
