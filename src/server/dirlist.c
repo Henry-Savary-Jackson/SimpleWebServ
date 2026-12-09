@@ -36,8 +36,10 @@ int createFileLine(char * path , char out[PATH_MAX], int* count ){
 
 int listDir(char* path, GrowingBuffer* outputBuffer ){
     DIR* dir = opendir(path);
+    int ret = 0;
     if (!dir){
-        return errno;
+        ret = errno;
+        goto close;
     }
     int dirPathLen = (int)strlen(path);
     struct dirent* entry;
@@ -58,7 +60,9 @@ int listDir(char* path, GrowingBuffer* outputBuffer ){
         createFileLine(entry_path,  line, &count_chars );
         appendGrowingBuffer(outputBuffer, line, count_chars );
     }
-    return 0;
+close:
+    closedir(dir);
+    return ret;
 }
 
 int handleDirectoryList(char * path, HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler){

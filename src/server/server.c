@@ -335,8 +335,8 @@ enum http_handler_result prepareRequest(HTTPRequest *request, HTTPResponse *resp
 void resetHandlerThread() {
     if (curl){
         curl_free(curl);
-        curl = curl_easy_init();
     }
+    curl = curl_easy_init();
     memset(&current_user, 0, sizeof(current_user));
     current_route = NULL;
     current_handler = NULL;
@@ -354,7 +354,6 @@ void handleConnection(int connfd, Server *server)
     {
         // reset current user
         resetHandlerThread();
-        assert(curl);
 
         HTTPRequest request;
         initHTTPRequest(&request);

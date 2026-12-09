@@ -4,18 +4,22 @@ import { Alert, Button, Form, FormCheck, FormControl, FormGroup, FormLabel, Moda
 import { postDirectory, postFile, type FileData } from "../../utils/RequestUtils"
 import { CSRFContext } from "../../providers/CSRFProvider"
 import { FileModalContext } from "../../providers/AddFileModalProvider"
+import useFileTree from "../../hooks/useFileTree"
+import useFileModal from "../../hooks/useFileModal"
 
 
-export default function addFileForm({ filePath, show}: { filePath: string, show: boolean}) {
-    const { addFile } = useContext(FileTreeContext)
-    const {hideModal} = useContext(FileModalContext)
+export default function addFileForm({ filePath, show}: { filePath: string[], show: boolean}) {
+    const { addFile } = useFileTree()
+    const {hideModal} = useFileModal()
+
     const csrf = useContext(CSRFContext)
 
-    let [file, setFile] = useState(null)
-    let [fileName, setFileName] = useState("")
-    let [isDir, setIsDir] = useState(false)
+    const [file, setFile] = useState(null)
+    const [fileName, setFileName] = useState("")
+    const [isDir, setIsDir] = useState(false)
 
-    let [error, setError] = useState("")
+    const [error, setError] = useState("")
+    const file_path_str = filePath.join("/")
 
     return <Modal show={show}><ModalDialog >
         <ModalHeader>
@@ -62,14 +66,14 @@ export default function addFileForm({ filePath, show}: { filePath: string, show:
                 }
 
                 if (isDir){
-                    const newFile =await postDirectory(filePath,fileName, csrf)
-                    addFile(filePath ,newFile)
+                    const newFile =await postDirectory(file_path_str,fileName, csrf)
+                    addFile(filePath, newFile)
                     return
                 }
                 const reader = new FileReader()
                 reader.onload = async (e) => {
                     const data = reader.result as ArrayBuffer
-                    const newFile : FileData = await postFile(filePath, fileName, data, csrf)
+                    const newFile : FileData = await postFile(file_path_str, fileName, data, csrf)
                     addFile(filePath,newFile)
                     hideModal()
 

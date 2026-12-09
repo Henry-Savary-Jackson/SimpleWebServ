@@ -42,7 +42,7 @@ int handleQueryParam(char *inStr, void *args)
         return -2;
     }
     char * value_decoded = url_decode(value, strlen(value));
-    if (value_decoded){
+    if (!value_decoded){
         perror("invalid url decoding value");
         return -3;
     }

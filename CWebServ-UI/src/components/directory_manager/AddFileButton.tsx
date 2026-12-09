@@ -1,10 +1,10 @@
 import { useContext } from "react"
 import { Button } from "react-bootstrap"
-import { FileModalContext } from "../../providers/AddFileModalProvider"
+import useFileModal from "../../hooks/useFileModal"
 
 
 export default function addFileButton({path}) {
-    const {showModal} = useContext(FileModalContext)
+    const {showModal} = useFileModal()
 
     return <Button variant="Success" onClick={(e) => {
         showModal(path)

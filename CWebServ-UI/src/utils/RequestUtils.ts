@@ -30,6 +30,10 @@ export async function signUp(username:string, password:string, csrf:string) {
     return response.data;
 }
 
+export async function putFile(path:string, old_name:string, new_name:string): Promise<FileData> {
+    let response = await axios.put(`${path}/${old_name}`, null, {params:{rename_to:new_name}, withCredentials: true})
+    return convertLineToFileData(response.data)
+}
 export async function postFile(path:string, file_name:string, file_blob:ArrayBuffer, csrf:string): Promise<FileData> {
     let response = await axios.post(`${path}/${file_name}`, file_blob, { withCredentials: true})
     return convertLineToFileData(response.data)
@@ -48,7 +52,6 @@ export async function listDirectory(path:string, dir_name:string) : Promise<File
 
     return files
 }
-
 
 export async function postDirectory(path:string, directory_name:string, csrf:string) {
     let response = await axios.post(`${path}/${directory_name}`, null, { withCredentials: true })

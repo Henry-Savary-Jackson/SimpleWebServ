@@ -3,26 +3,26 @@ import { webroot } from "../utils/RequestUtils";
 import AddFileForm from "../components/directory_manager/AddFileForm";
 
 export interface FileModalAPI {
-    current_path: string;
+    current_path: string[],
     show:boolean,
-    showModal: (current_path: string) => void
+    showModal: (current_path: string[]) => void
     hideModal: () => void
-
 }
 
 export var FileModalContext = createContext<FileModalAPI>({
-    current_path: webroot,
+    current_path: [],
     show:false,
-    showModal: (current_path: string) => { },
+    showModal: (current_path: string[]) => { },
     hideModal: () => { },
 })
 
 export function AddFileModalProvider({children}){
-    const [path, setPath] = useState(webroot)
+    const [path, setPath] = useState([])
     const [show, setShow] = useState(false)
 
-    const showModal = (current_path: string) =>{setShow(true); setPath(current_path)}
-    const hideModal = ()=>{setShow(false); setPath(webroot)}
+    const showModal = (current_path: string[]) =>{setShow(true); setPath([...current_path])}
+    const hideModal = ()=>{setShow(false); setPath([])}
+
 
 
     return <FileModalContext.Provider value={{current_path:path,show, showModal, hideModal}}>

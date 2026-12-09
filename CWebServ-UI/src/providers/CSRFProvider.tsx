@@ -6,18 +6,16 @@ var CSRFContext = createContext<string>("")
 
 
 
-function CSRFProvider({children}) {
+function CSRFProvider({ children }) {
     let [csrf, setCSRF] = useState("")
 
     useEffect(() => {
-        async function action() {
-            try {
-                setCSRF(await getCSRF())
-            } catch (e) {
-                console.error("failed to get csrf")
-            }
-        }
-        action()
+        let isAborted = false;
+        getCSRF().then((csrf) => {
+            if (isAborted) return
+            setCSRF(csrf)
+        }).catch((e) => console.error(e, "failed to get csrf"))
+        return () => { isAborted = true }
     }, []);
 
     return <CSRFContext.Provider value={csrf}>
@@ -26,4 +24,4 @@ function CSRFProvider({children}) {
 
 }
 
-export  {CSRFProvider, CSRFContext};
+export { CSRFProvider, CSRFContext };

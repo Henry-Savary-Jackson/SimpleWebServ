@@ -211,7 +211,7 @@ enum http_handler_result findFileFilter(HTTPRequest *request, HTTPResponse *resp
     pathToStr(path, pathStr);
     current_file.path = custom_strdup(pathStr);
 
-    current_file.exists = (bool)access(pathStr, F_OK);
+    current_file.exists = (bool)(access(pathStr, F_OK) == 0);
 
     RequestFilter *filter = currentFilter;
     char *mode = filter->args;
@@ -592,6 +592,14 @@ enum http_handler_result handleGETFile(HTTPRequest *request, HTTPResponse *respo
         goto error;
     }
 
+    bool isDir = S_ISDIR(current_file.stat_metadata.st_mode);
+
+    if (getQueryParam(request, "list") && isDir ){
+        int result = handleDirectoryList(current_file.path, request, response,(FileSystemHandler*) current_handler);
+        ret = result?HTTP_ERROR : SUCCESSFUL;
+        goto error;
+    }
+
     if (chooseContentType(current_file.path, request, response))
     {
 
@@ -605,18 +613,20 @@ enum http_handler_result handleGETFile(HTTPRequest *request, HTTPResponse *respo
     char *rangeHeader = getHeader(request, RANGE_HEADER_NAME);
     if (rangeHeader)
     {
-        if ((ret = handleGETRanged(current_file.stream, &current_file.stat_metadata, request, response, rangeHeader)))
+        if ( handleGETRanged(current_file.stream, &current_file.stat_metadata, request, response, rangeHeader))
         {
+            ret = HTTP_ERROR ;
             goto error;
         }
 
         return ret;
     }
 
-    ret = readFileIntoBody(current_file.stream, response, current_file.stat_metadata.st_size);
-    if (ret)
+    int result = readFileIntoBody(current_file.stream, response, current_file.stat_metadata.st_size);
+    if (result)
     {
         makeServerError(response, "Failed to read file!");
+        ret = HTTP_ERROR;
         goto error;
     }
 

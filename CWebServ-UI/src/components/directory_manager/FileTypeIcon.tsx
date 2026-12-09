@@ -1,20 +1,15 @@
+import { Folder } from 'lucide-react';
 import { FileIcon, defaultStyles } from 'react-file-icon';
 
-export default function FileTypeIcon({mimetype}:{mimetype:string}){
+export default function FileTypeIcon({ mimetype }: { mimetype: string }) {
 
 
-    const  pattern = /\w+\/(\w+)/gm
-    let ext = undefined;
-    let match = pattern.exec(mimetype)
-
-    if (match && match.length > 1){
-        ext =match[1]
-        console.log(match)
-    }else{
-        ext = ""
-        console.log(ext)
-    }
+    const pattern = /\w+\/(\w+)/gm
+    const match = pattern.exec(mimetype)
+    const ext = match && match.length > 1 ? match[1] : "";
 
 
-    return <div className='icon'><FileIcon   extension={ext} style={{width:"9px", height:"11px"}} {...defaultStyles[ext]} /></div>;
+    return <div className='icon'>
+        {mimetype && mimetype === "DIR" ? <Folder size={30} /> : <FileIcon extension={ext} style={{ width: "9px", height: "11px" }} {...defaultStyles[ext]} />}
+    </div>;
 }
