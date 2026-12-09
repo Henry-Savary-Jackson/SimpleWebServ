@@ -10,6 +10,6 @@ export default function FileTypeIcon({ mimetype }: { mimetype: string }) {
 
 
     return <div className='icon'>
-        {mimetype && mimetype === "DIR" ? <Folder size={30} /> : <FileIcon extension={ext} style={{ width: "9px", height: "11px" }} {...defaultStyles[ext]} />}
+        {mimetype && mimetype === "DIR" ? <Folder size={40} /> : <FileIcon extension={ext} style={{ width: "9px", height: "11px" }} {...defaultStyles[ext]} />}
     </div>;
 }

@@ -17,7 +17,7 @@
         {
             "type": "firefox",
             "request": "launch",
-            "reAttach": true,
+            "reAttach": false,
             "name": "Launch Firefox",
             "url": "http://localhost:5173",
             "webRoot": "${workspaceFolder}/CWebServ-UI"

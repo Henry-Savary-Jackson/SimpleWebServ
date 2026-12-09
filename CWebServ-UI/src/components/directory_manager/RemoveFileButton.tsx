@@ -1,17 +1,18 @@
 import { useContext } from "react"
 import { FileTreeContext } from "../../providers/FileTreeProvider"
 import { Button } from "react-bootstrap"
-import { deleteFile } from "../../utils/RequestUtils"
+import { deleteFile, webroot } from "../../utils/RequestUtils"
 import useFileTree from "../../hooks/useFileTree"
 
 
 export default function RemoveFileButton({ filePath }) {
-    const {  deleteFile:delFileLocal  } = useFileTree()
+    const {  deleteFile:del  } = useFileTree()
+    const path_str = `${webroot}/${filePath.join("/")}`
 
-    return <Button onClick={(e) => {
+    return <Button onClick={async (e) => {
         e.stopPropagation()
-        delFileLocal(filePath)
-        deleteFile(filePath);
+        await  deleteFile(path_str);
+        del(filePath)
     }}>X</Button>
 
 }

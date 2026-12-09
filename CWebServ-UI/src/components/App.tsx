@@ -7,6 +7,8 @@ import { Navigate, Outlet } from 'react-router-dom';
 import DirectoryManager from "./pages/DirectoryManager"
 import { FileTreeProvider } from "../providers/FileTreeProvider"
 import { AddFileModalProvider } from "../providers/AddFileModalProvider"
+import { Provider } from "react-redux"
+import { store } from "../redux/store"
 
 const ProtectedRoute = () => {
     const location = useLocation();
@@ -19,18 +21,20 @@ export default function App() {
     return <MemoryRouter>
 
         <CSRFProvider>
-            <FileTreeProvider>
-                <AddFileModalProvider>
-                    <Routes>
-                        <Route element={<Login />} path="/login" />
-                        <Route element={<SignUp />} path="/signup" />
-                        <Route element={<ProtectedRoute />} >
-                            <Route element={<DirectoryManager />} path="/"
-                            />
-                        </Route>
-                    </Routes>
-                </AddFileModalProvider>
-            </FileTreeProvider>
+            <Provider store={store}>
+                <FileTreeProvider>
+                    <AddFileModalProvider>
+                        <Routes>
+                            <Route element={<Login />} path="/login" />
+                            <Route element={<SignUp />} path="/signup" />
+                            <Route element={<ProtectedRoute />} >
+                                <Route element={<DirectoryManager />} path="/"
+                                />
+                            </Route>
+                        </Routes>
+                    </AddFileModalProvider>
+                </FileTreeProvider>
+            </Provider>
         </CSRFProvider>
     </MemoryRouter>
 

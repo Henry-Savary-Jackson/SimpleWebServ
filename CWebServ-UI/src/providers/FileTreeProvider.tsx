@@ -25,17 +25,16 @@ export var FileTreeContext = createContext<FileTreeAPI>({
 
 export function FileTreeProvider({ children }) {
     const dispatch  = useAppDispatch()
-    const deleteFile = (path: string[]) => {dispatch(delFile({path}))}
+    const deleteFile = (path: string[]) => {dispatch(delFile({path, filename:path.at(-1)}))}
     const addFile = (path: string[], file: FileData) => { dispatch(add({path:path, files:[file]})) }
     const addFiles = (path: string[], files: FileData[]) => {dispatch(add({path:path, files:files})) }
     const toggleChildren = (path: string[]) => { dispatch(toggle({path}))}
     const renameFile = (path: string[], new_name: string, new_mod_time: number) => { dispatch(rename({path:path, filename:new_name, mod_time:new_mod_time})) }
 
-    return <Provider store={store}>
-        <FileTreeContext.Provider value={{ addFiles, addFile, deleteFile, toggleChildren, renameFile }}>
+    return <FileTreeContext.Provider value={{ addFiles, addFile, deleteFile, toggleChildren, renameFile }}>
             {children}
         </FileTreeContext.Provider>
-    </Provider>
+
 
 
 

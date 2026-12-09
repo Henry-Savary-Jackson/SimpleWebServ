@@ -12,6 +12,7 @@
 #include <assert.h>
 #include <auth.h>
 #include <errno.h>
+#include <libgen.h>
 #include <linux/limits.h>
 #include <server.h>
 #include <stdatomic.h>
@@ -318,10 +319,11 @@ enum http_handler_result handleDELETEFile(HTTPRequest *request, HTTPResponse *re
         return HTTP_ERROR;
     }
 
-    bool isDir = S_ISDIR(current_file.stat_metadata.st_mode);
+    bool isDir = (bool)S_ISDIR(current_file.stat_metadata.st_mode);
 
     int ret = isDir ? rmdir(current_file.path) : unlink(current_file.path);
-    if (ret ){
+    if (ret)
+    {
         makeServerError(response, "Unable to delete file!");
         return HTTP_ERROR;
     }
@@ -365,25 +367,43 @@ int handleRequestContentEncoding(HTTPRequest *request, HTTPResponse *response, F
 
     return 0;
 }
-enum http_handler_result handlePUTFile(HTTPRequest *request, HTTPResponse *response, void *filter){
+enum http_handler_result handlePUTFile(HTTPRequest *request, HTTPResponse *response, void *filter)
+{
     if (!current_file.exists)
     {
         makeNotFound(response, "File not found!");
         return HTTP_ERROR;
     }
-    char* newName = getQueryParam(request, "rename_to");
+    char *newName = getQueryParam(request, "rename_to");
 
     bool isDir = S_ISDIR(current_file.stat_metadata.st_mode);
+    char new_path[PATH_MAX + 1];
+    strcpy(new_path, current_file.path);
+    char *dir = dirname(new_path);
 
-    int ret = rename(current_file.path, newName);
-    if (ret ){
+    strcat(new_path, PATH_SEP_STR);
+    strcat(new_path, newName);
+
+
+    int ret = rename(current_file.path, new_path);
+    if (ret)
+    {
         makeServerError(response, "Unable to rename file!");
         return HTTP_ERROR;
     }
     response->statusCode = HTTP_OK;
     response->contentEncoding = IDENTITY_ENCODING;
     response->transferEncoding = IDENTITY_ENCODING;
-    response->body = NULL;
+    int count = 0;
+    char line[PATH_MAX];
+    ret = createFileLine(new_path, line, &count);
+    if (ret < 0)
+    {
+        makeServerError(response, "Failed to stat the file!");
+        return HTTP_ERROR;
+    }
+
+    setResponseBody(response, line, count);
 end:
     return SUCCESSFUL;
 }
@@ -594,9 +614,10 @@ enum http_handler_result handleGETFile(HTTPRequest *request, HTTPResponse *respo
 
     bool isDir = S_ISDIR(current_file.stat_metadata.st_mode);
 
-    if (getQueryParam(request, "list") && isDir ){
-        int result = handleDirectoryList(current_file.path, request, response,(FileSystemHandler*) current_handler);
-        ret = result?HTTP_ERROR : SUCCESSFUL;
+    if (getQueryParam(request, "list") && isDir)
+    {
+        int result = handleDirectoryList(current_file.path, request, response, (FileSystemHandler *)current_handler);
+        ret = result ? HTTP_ERROR : SUCCESSFUL;
         goto error;
     }
 
@@ -613,9 +634,9 @@ enum http_handler_result handleGETFile(HTTPRequest *request, HTTPResponse *respo
     char *rangeHeader = getHeader(request, RANGE_HEADER_NAME);
     if (rangeHeader)
     {
-        if ( handleGETRanged(current_file.stream, &current_file.stat_metadata, request, response, rangeHeader))
+        if (handleGETRanged(current_file.stream, &current_file.stat_metadata, request, response, rangeHeader))
         {
-            ret = HTTP_ERROR ;
+            ret = HTTP_ERROR;
             goto error;
         }
 
@@ -666,6 +687,7 @@ Route getFSHandlerRoute(FileSystemHandler *fsHandler)
     chainFilter(&route.filterChain, replacePathPrefixFilter, fsHandler);
     route.handlers[DELETE].cors = (CORSArgs){true, ALLOWED_ORIGIN};
     route.handlers[POST].cors = (CORSArgs){true, ALLOWED_ORIGIN};
+    route.handlers[PUT].cors = (CORSArgs){true, ALLOWED_ORIGIN};
 
     chainFilterHandler(&route.handlers[POST], csrfFilter, NULL);
     chainFilterHandler(&route.handlers[POST], authFilter, NULL);

@@ -1,7 +1,7 @@
 import { useContext, useState } from "react"
 import { FileTreeContext } from "../../providers/FileTreeProvider"
 import { Alert, Button, Form, FormCheck, FormControl, FormGroup, FormLabel, Modal, ModalBody, ModalDialog, ModalFooter, ModalHeader } from "react-bootstrap"
-import { postDirectory, postFile, type FileData } from "../../utils/RequestUtils"
+import { postDirectory, postFile, webroot, type FileData } from "../../utils/RequestUtils"
 import { CSRFContext } from "../../providers/CSRFProvider"
 import { FileModalContext } from "../../providers/AddFileModalProvider"
 import useFileTree from "../../hooks/useFileTree"
@@ -19,7 +19,7 @@ export default function addFileForm({ filePath, show}: { filePath: string[], sho
     const [isDir, setIsDir] = useState(false)
 
     const [error, setError] = useState("")
-    const file_path_str = filePath.join("/")
+    const file_path_str = `${webroot}/${filePath.join("/")}`
 
     return <Modal show={show}><ModalDialog >
         <ModalHeader>

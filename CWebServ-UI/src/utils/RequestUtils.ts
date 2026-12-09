@@ -30,8 +30,8 @@ export async function signUp(username:string, password:string, csrf:string) {
     return response.data;
 }
 
-export async function putFile(path:string, old_name:string, new_name:string): Promise<FileData> {
-    let response = await axios.put(`${path}/${old_name}`, null, {params:{rename_to:new_name}, withCredentials: true})
+export async function putFile(path:string,  new_name:string): Promise<FileData> {
+    let response = await axios.put(path, null, {params:{rename_to:new_name}, withCredentials: true})
     return convertLineToFileData(response.data)
 }
 export async function postFile(path:string, file_name:string, file_blob:ArrayBuffer, csrf:string): Promise<FileData> {
@@ -44,9 +44,9 @@ function convertLineToFileData(line:string){
     return { isDir: values[0] == "DIR", mimetype: values[0], mod_time: parseInt(values[1]), file_name: values[2] }
 }
 
-export async function listDirectory(path:string, dir_name:string) : Promise<FileData[]> {
+export async function listDirectory(path:string) : Promise<FileData[]> {
 
-    let response = await axios.get(`${path}/${dir_name}`, { params: { list: "true" }, withCredentials: false })
+    let response = await axios.get(path, { params: { list: "true" }, withCredentials: false })
 
     let files : FileData[] = response.data.split("\n").map(convertLineToFileData)
 

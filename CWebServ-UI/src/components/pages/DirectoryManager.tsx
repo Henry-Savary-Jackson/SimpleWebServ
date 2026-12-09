@@ -17,7 +17,7 @@ function DirectoryManager() {
     let username = cookies.username
     useEffect(() => {
         let ignore = false // closure flag flipped by cleanup
-        listDirectory(webroot, "").then((files)=>{
+        listDirectory(webroot).then((files)=>{
             if (!ignore){
                 addFiles([],files )
             }
