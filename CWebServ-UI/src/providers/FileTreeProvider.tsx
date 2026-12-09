@@ -1,9 +1,5 @@
-import { act, createContext, useReducer } from "react";
+import { createContext } from "react";
 import type { FileData } from "../utils/RequestUtils";
-import { webroot } from "../utils/RequestUtils";
-import { v4 } from 'uuid'
-import { Provider } from "react-redux";
-import { store } from "../redux/store";
 import { useAppDispatch } from "../redux/hooks";
 import { add, delFile, rename, toggle } from "../redux/fileSlice";
 
@@ -16,11 +12,11 @@ interface FileTreeAPI {
 }
 
 export var FileTreeContext = createContext<FileTreeAPI>({
-    deleteFile: (path: string[]) =>  {},
-    addFile: (path: string[], file: FileData) => {},
-    addFiles: (path: string[], files: FileData[]) => {},
-    toggleChildren: (path: string[]) => {},
-    renameFile: (path: string[], new_name: string, new_mod_time: number) => {}
+    deleteFile: (_path: string[]) =>  {},
+    addFile: (_path: string[], _file: FileData) => {},
+    addFiles: (_path: string[], _files: FileData[]) => {},
+    toggleChildren: (_path: string[]) => {},
+    renameFile: (_path: string[], _new_name: string, _new_mod_time: number) => {}
 })
 
 export function FileTreeProvider({ children }) {

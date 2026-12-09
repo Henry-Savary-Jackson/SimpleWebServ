@@ -4,18 +4,23 @@ import FileTypeIcon from "./FileTypeIcon"
 import { Button, Collapse, Form, Stack } from "react-bootstrap"
 import RemoveFileButton from "./RemoveFileButton"
 import AddFileButton from "./AddFileButton"
-import { Check, ChevronRight, CrossIcon, Edit2Icon } from "lucide-react"
+import { Check, ChevronRight, Cross, CrossIcon, Edit2Icon, X } from "lucide-react"
 import "../css/FileIcon.css"
 import "../css/Directory.css"
 import { useAppSelector } from "../../redux/hooks"
 import { traverseTree } from "../../redux/fileSlice"
 import useFileTree from "../../hooks/useFileTree"
-export default function FileElement({ path}: { path: string[] }) {
+import useFileModal from "../../hooks/useFileModal"
+import { AxiosError } from "axios"
+import useAlerts from "../../hooks/useAlerts"
+export default function FileElement({ path }: { path: string[] }) {
 
     const isRoot = path.length === 0
 
     const { addFiles, toggleChildren, renameFile } = useFileTree()
-    const file = useAppSelector((state)=>traverseTree(state, path))
+    const { addAlert } = useAlerts()
+    const file = useAppSelector((state) => traverseTree(state, path))
+    const { showModal } = useFileModal()
     const [name, setName] = useState((file && file.file_name) || "");
     const [isEdit, setIsEdit] = useState(false);
     if (!file) {
@@ -42,30 +47,44 @@ export default function FileElement({ path}: { path: string[] }) {
                 id="newName" /><Button onClick={async (e) => {
                     setIsEdit(false);
                     if (name !== file.file_name) {
-                        let new_file = await putFile(path_str, name)
-                        renameFile(path, name, new_file.mod_time)
+                        try {
+                            let new_file = await putFile(path_str, name)
+                            renameFile(path, name, new_file.mod_time)
+                        } catch (e) {
+                            if (e instanceof AxiosError) {
+                                addAlert(((e as AxiosError).response.data) as string, "ERROR")
+                                return
+                            }
+                            addAlert(e, "ERROR")
+                        }
                     }
-                }}><Check color="green" /></Button><Button onClick={(e)=>setIsEdit(false)}><CrossIcon color="red"/></Button></> : <span><a target="_blank" href={`${backend_url}/${path_str}`}>{file.file_name || ""}</a></span>
+                }}><Check color="green" /></Button><Button onClick={(e) => setIsEdit(false)}>
+                    <X color="red" /></Button></> :
+
+            <span><a target="_blank" href={`${backend_url}/${path_str}`}>{file.file_name || ""}</a></span>
         }
 
         <span>{date.toLocaleString()}</span>
 
         {mimetype && mimetype === "DIR" && <Button onClick={async (e) => {
             toggleChildren(path)
-            !file.showChildren && file.children && addFiles(path,await listDirectory(path_str))
+            !file.showChildren && file.children && listDirectory(path_str).then((files) => addFiles(path, files)).catch((e) => addAlert(e, "ERROR"))
+
         }}><ChevronRight className={file.showChildren ? "drop-down-active" : "drop-down-inactive"} size={30} /></Button>}
+
+        {!isEdit && !isRoot && <Button onClick={(e) => { setIsEdit(true) }}><Edit2Icon size={30} /></Button>}
+
+        {!isRoot && <Button onClick={(e) => { showModal(path.slice(0, -1), file.file_name) }}>Replace</Button>}
 
         {!isRoot && <RemoveFileButton filePath={path} />}
 
         {file.isDir && <AddFileButton path={path} />}
 
-        {!isEdit && !isRoot && <Button onClick={(e) => { setIsEdit(true) }}><Edit2Icon size={30} /></Button>}
     </Stack>
         {file.children &&
             <Collapse in={file.showChildren}>
                 <Stack style={{ paddingLeft: "10rem" }} className=".folder-cont">
-
-                    {file.children.map((child) => <FileElement key={child.file_name} path={[...path, child.file_name]} />)}
+                    {file.children.toSorted((a, b) => a.mod_time - b.mod_time).map((child) => <FileElement key={child.file_name} path={[...path, child.file_name]} />)}
                 </Stack>
             </Collapse>}
     </Stack>

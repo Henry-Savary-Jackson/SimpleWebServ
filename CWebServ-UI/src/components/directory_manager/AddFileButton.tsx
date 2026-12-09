@@ -7,7 +7,7 @@ export default function addFileButton({path}) {
     const {showModal} = useFileModal()
 
     return <Button variant="Success" onClick={(e) => {
-        showModal(path)
+        showModal(path, )
         e.stopPropagation()
     }}>+</Button>
 

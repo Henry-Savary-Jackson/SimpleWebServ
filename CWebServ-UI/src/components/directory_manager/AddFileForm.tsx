@@ -6,16 +6,19 @@ import { CSRFContext } from "../../providers/CSRFProvider"
 import { FileModalContext } from "../../providers/AddFileModalProvider"
 import useFileTree from "../../hooks/useFileTree"
 import useFileModal from "../../hooks/useFileModal"
+import { AxiosError } from "axios"
+import useAlerts from "../../hooks/useAlerts"
 
 
-export default function addFileForm({ filePath, show}: { filePath: string[], show: boolean}) {
+export default function addFileForm({ filePath, name, show }: { filePath: string[], name: string, show: boolean }) {
     const { addFile } = useFileTree()
-    const {hideModal} = useFileModal()
+    const { hideModal } = useFileModal()
+    const {addAlert} = useAlerts()
 
     const csrf = useContext(CSRFContext)
 
     const [file, setFile] = useState(null)
-    const [fileName, setFileName] = useState("")
+    const [fileName, setFileName] = useState(name)
     const [isDir, setIsDir] = useState(false)
 
     const [error, setError] = useState("")
@@ -65,18 +68,25 @@ export default function addFileForm({ filePath, show}: { filePath: string[], sho
 
                 }
 
-                if (isDir){
-                    const newFile =await postDirectory(file_path_str,fileName, csrf)
+                if (isDir) {
+                    const newFile = await postDirectory(file_path_str, fileName, csrf)
                     addFile(filePath, newFile)
                     return
                 }
                 const reader = new FileReader()
                 reader.onload = async (e) => {
-                    const data = reader.result as ArrayBuffer
-                    const newFile : FileData = await postFile(file_path_str, fileName, data, csrf)
-                    addFile(filePath,newFile)
-                    hideModal()
-
+                    try {
+                        const data = reader.result as ArrayBuffer
+                        const newFile: FileData = await postFile(file_path_str, fileName, data, csrf)
+                        addFile(filePath, newFile)
+                        hideModal()
+                    } catch (e) {
+                        if (e instanceof AxiosError){
+                            addAlert(((e as AxiosError).response.data)as string, "ERROR")
+                            return
+                        }
+                        addAlert(e, "ERROR")
+                    }
                 };
                 reader.readAsArrayBuffer(file)
 

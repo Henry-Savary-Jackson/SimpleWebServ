@@ -8,11 +8,13 @@
     padding-left: 2rem;
 }
 
+
 .file-line{
     display: flex;
     flex-direction: row;
     justify-content: start;
     align-items: center;
+    font-size: smaller;
 }
 
 .drop-down-active{
