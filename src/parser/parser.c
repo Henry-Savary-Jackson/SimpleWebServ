@@ -93,7 +93,8 @@ int scanFirstLine(HTTPRequest *request)
 
     request->method = HTTP_METHOD(method);
 
-    request->uri = custom_strdup(uri);
+
+    request->uri = url_decode(uri, strlen(uri));
 
     request->version = custom_strdup(version);
 
@@ -220,7 +221,7 @@ int prepareHTTPResponseStatusLine(HTTPResponse *response, GrowingBuffer *buffer)
 int prepareHTTPResponseMetadata(HTTPResponse *response)
 {
     char contentLengthS[METHOD_MAX_SIZE];
-    sprintf(contentLengthS, "%d", response->contentLength);
+    sprintf(contentLengthS, "%zu", response->contentLength);
     if (response->transferEncoding != CHUNKED)
     {
         setHeader(response, CONTENT_LENGTH_HEADER_NAME, contentLengthS);

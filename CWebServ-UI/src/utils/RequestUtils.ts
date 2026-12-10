@@ -48,7 +48,7 @@ export async function listDirectory(path:string) : Promise<FileData[]> {
 
     let response = await axios.get(path, { params: { list: "true" }, withCredentials: false })
 
-    let files : FileData[] = response.data.split("\n").map(convertLineToFileData)
+    let files : FileData[] = response.data ?  response.data.split("\n").map(convertLineToFileData) : []
 
     return files
 }

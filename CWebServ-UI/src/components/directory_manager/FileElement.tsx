@@ -33,7 +33,7 @@ export default function FileElement({ path }: { path: string[] }) {
 
     const path_str = `${webroot}/${path.join("/")}`
 
-    console.log(path, path_str)
+    // console.log(path, path_str)
     return <Stack direction="vertical" gap={2}> <Stack className="file-line" direction="horizontal" gap={2}>
 
 
@@ -83,8 +83,9 @@ export default function FileElement({ path }: { path: string[] }) {
     </Stack>
         {file.children &&
             <Collapse in={file.showChildren}>
-                <Stack style={{ paddingLeft: "10rem" }} className=".folder-cont">
-                    {file.children.toSorted((a, b) => a.mod_time - b.mod_time).map((child) => <FileElement key={child.file_name} path={[...path, child.file_name]} />)}
+{/*  style={{ paddingLeft: "10rem" }}*/}
+                <Stack  className="folder-cont">
+                    {file.children.toSorted((a, b) => b.mod_time - a.mod_time).map((child) => <FileElement key={child.file_name} path={[...path, child.file_name]} />)}
                 </Stack>
             </Collapse>}
     </Stack>
