@@ -278,36 +278,34 @@ enum http_handler_result httpCacheFilter(HTTPRequest *request, HTTPResponse *res
 {
     if (current_file.exists)
     {
-        long file_mod_timestamp = current_file.stat_metadata.st_mtime; // in seconds
-        char *if_mod_time_str = getHeader(request, HTTP_IF_MODIFIED_SINCE);
-
-        if (!if_mod_time_str)
-        {
-            goto end;
-        }
-
-        // convert header into a unix timestamp
-        struct tm request_time_info;
-        char *ret = strptime(if_mod_time_str, "%a, %d %b %Y %H:%M:%S %Z", &request_time_info);
-        time_t request_timestamp = mktime(&request_time_info); // seconds
-
         // give the response header of last modified
+        long file_mod_timestamp = current_file.stat_metadata.st_mtime; // in seconds
         char timestr[PATH_MAX];
-        struct tm *file_tm = localtime(&file_mod_timestamp);
-        strftime(timestr, PATH_MAX, "%a, %d %b %Y %H:%M:%S %Z", file_tm);
+        struct tm *file_tm = gmtime(&file_mod_timestamp);
+        strftime(timestr, PATH_MAX, "%a, %d %b %Y %H:%M:%S GMT", file_tm);
         setHeader(response, HTTP_LAST_MODIFIED_SINCE, timestr);
 
-        if (request_timestamp < file_mod_timestamp)
-        {
-            // modified, so no cacheing
-            goto end;
-        }
+        char *if_mod_time_str = getHeader(request, HTTP_IF_MODIFIED_SINCE);
 
-        response->statusCode = HTTP_NOT_MODIFIED;
-        response->body = NULL;
-        return SUCCESSFUL;
+        if (if_mod_time_str)
+        {
+            // convert header into a unix timestamp
+            struct tm request_time_info;
+            char *ret = strptime(if_mod_time_str, "%a, %d %b %Y %H:%M:%S GMT", &request_time_info);
+            if (!ret){
+                makeBadRequest(response, "Unable to read Modified since header");
+                return HTTP_ERROR;
+            }
+            time_t request_timestamp = timegm(&request_time_info); // seconds
+            if (request_timestamp >= file_mod_timestamp)
+            {
+                // not modified, so cache
+                response->statusCode = HTTP_NOT_MODIFIED;
+                response->body = NULL;
+                return SUCCESSFUL;
+            }
+        }
     }
-end:
     return doNextFilter(currentFilter, request, response);
 }
 
@@ -706,6 +704,7 @@ Route getFSHandlerRoute(FileSystemHandler *fsHandler)
 
     chainFilterHandler(&route.handlers[GET], findFileFilter, "r+");
     chainFilterHandler(&route.handlers[GET], indexHtmlFilter, "r+");
+    chainFilterHandler(&route.handlers[GET], httpCacheFilter, NULL);
     chainFilterHandler(&route.handlers[GET], handleGETFile, NULL);
 
     chainFilterHandler(&route.handlers[HEAD], findFileFilter, NULL);

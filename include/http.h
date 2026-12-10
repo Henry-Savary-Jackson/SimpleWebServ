@@ -31,7 +31,7 @@
 #define REQUEST_CORS_METHOD_HEADER_NAME "Access-Control-Request-Method"
 #define OPTIONS_ALLOW_HEADER "Allow"
 #define HTTP_IF_MODIFIED_SINCE "If-Modified-Since"
-#define HTTP_LAST_MODIFIED_SINCE "Last-Modified-Since"
+#define HTTP_LAST_MODIFIED_SINCE "Last-Modified"
 
 // method
 #define HTTP_METHOD_GET "GET"

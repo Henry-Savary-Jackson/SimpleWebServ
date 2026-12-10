@@ -24,8 +24,8 @@ A simple web server made (mostly, with the help of some libraries) from scratch 
     - [ ] number of workers
 - [x] Supported for Ranged HTTP requests needed for video streaming.
 - [ ] .ACME authentication for certificate renewal 
-- [ ] Support for HTTP caching 
-    - [ ] Usinge Modified Date
+- [x] Support for HTTP caching 
+    - [x] Usinge Modified Date
 - [ ] Frontend
     - [x] Login, sign up
     - [ ] Manage users
