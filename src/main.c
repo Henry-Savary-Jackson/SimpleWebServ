@@ -21,21 +21,17 @@
 #include <unistd.h>
 #define ARENA_IMPLEMENTATION
 #include <arena.h>
-#define MAX_WORKERS 30
+#define MAX_WORKERS 5
 #define PORT 8080
 #define IP_ADDR_SIZE 32
 
-Server *server;
 
 
 
 void sighandler_parent(int signal)
 {
     printf("Shutting down thread pool!");
-    if (server)
-    {
-        shutDownServer(server);
-    }
+    shutDownServer(&server);
 }
 
 void chlddeth(int signal)
@@ -99,30 +95,30 @@ int main(int argc, char *argv[])
     initAuth(&auth);
 
     initServer(&server, "localhost", "mywebserver", "webroot", MAX_WORKERS);
-    setServerAddress(server, addr, (int)port);
+    setServerAddress(&server, addr, (int)port);
 
     FileSystemHandler handler;
     initFileSystemHandler(&handler, "/test", "webroot");
-    addFileSystemHandlerServer(server, &handler);
+    addFileSystemHandlerServer(&server, &handler);
 
     //
     AuthHandler authHandler;
     initAuthHandler(&authHandler, "/login", "/signup", "/admin", "html/index.html");
-    addAuthenticationHandler(server, &authHandler);
+    addAuthenticationHandler(&server, &authHandler);
 
     FileSystemHandler handlerStatic;
     initFileSystemHandler(&handlerStatic, "/admin", "html");
-    addFileSystemHandler(&server->router, &handlerStatic );
+    addFileSystemHandler(&server.router, &handlerStatic );
 
     Route csrfRoute = getCSRFRoute();
-    addRoute(&server->router, &csrfRoute);
+    addRoute(&server.router, &csrfRoute);
 
     char * token;
     signUpUser(&auth, "admin", "admin", "admin",&token);
 
-    bindSocket(server);
+    bindSocket(&server);
 
-    launch(server);
+    launch(&server);
 
     cc_hashtable_destroy(code_to_phrase);
 

@@ -1,6 +1,9 @@
 #pragma once
 
+
 #include "cc_deque.h"
+#include <bits/pthreadtypes.h>
+#include <threads.h>
 #include "cc_hashtable.h"
 #include "utils.h"
 #include <asm-generic/errno-base.h>
@@ -139,17 +142,7 @@ typedef struct
 extern CC_HashTable *code_to_phrase;
 
 
-enum http_stream_status
-{
-    LF_REACHED,
-    EOF_REACHED,
-    TRAILER_CHUNK_REACEHED,
-    EMPTY_LINE,
-    RECV_ERROR,
-    RECV_SUCCESS,
-    BUF_TOO_BIG,
-    TIME_OUT,
-};
+
 
 #define HTTP_STREAM_MAX_BUFFER 2 << 24
 #define HTTP_STREAM_INIT_BUFFER 2 << 10
@@ -157,25 +150,38 @@ enum http_stream_status
 extern const char *HTTP_LINE_END_TOK;
 extern const int HTTP_LINE_END_TOK_SIZE;
 
+enum http_chunk_state{
+    CHUNK_SIZE,
+    CHUNK_BODY,
+};
 
 typedef struct
 {
-    z_stream zstrm;
-    int capacity;
     int connfd;
-    int head;
-    int consumedoffset;
-    int writeoffset;
-    int tokenIndex; // how far into the end token has been reached, incase stream terminates at CR char
-    char *ptr;
+
+    size_t readHead;
+    size_t consumedoffset;
+    GrowingBuffer inBuffer;
+
+    size_t tokenIndex; // how far into the end token has been reached, incase stream terminates at CR char
+
+
+    size_t sendoffset;
+    GrowingBuffer outBuffer;
+
+    char * currentChunk;
+    int currentChunkSize;
+
+    enum http_chunk_state chunkState;
+
 } HTTPStream;
 
 void initHTTPStream(HTTPStream *stream, int connfd);
-enum http_stream_status consumeUntilLineFeed(HTTPStream *stream);
-enum http_stream_status readLine(HTTPStream *stream, int *lineLength, char **output);
-enum http_stream_status consumeBody(HTTPStream *stream, char **out, int contentLength);
+enum http_instream_status consumeUntilLineFeed(HTTPStream *stream);
+enum http_instream_status readLine(HTTPStream *stream, int *lineLength, char **output);
+enum http_instream_status consumeBody(HTTPStream *stream, char **out, int contentLength);
 void consumeUntilEOF(HTTPStream *stream, char *dest, int *nWritten);
-enum http_stream_status receiveData(HTTPStream *stream);
+enum http_instream_status receiveData(HTTPStream *stream);
 
 
 typedef struct
@@ -202,7 +208,7 @@ typedef struct
     enum http_method method;
     char *version;
     int contentLength;
-    char *body;
+    GrowingBuffer bodyBuffer;
     enum http_encoding contentEncoding;  // done by client
     enum http_encoding transferEncoding; // done hop by hop
     MediaType contentType;
@@ -215,6 +221,7 @@ typedef struct
     CC_HashTable *headers;
     CC_HashTable *cookies;
     size_t contentLength;
+    size_t sentIndex;
     int statusCode;
     char *body;
     char *version;
@@ -223,10 +230,11 @@ typedef struct
     char *contentType;
     bool containsBody;
     MediaType mediaType;
+    HTTPStream* stream;
 } HTTPResponse;
 
-int initHTTPRequest(HTTPRequest *request);
-int initHTTPResponse(HTTPResponse *response);
+int initHTTPRequest(HTTPRequest *request, HTTPStream* stream);
+int initHTTPResponse(HTTPResponse *response, HTTPRequest* request);
 void freeHTTPRequest(HTTPRequest *request);
 void freeHTTPResponse(HTTPResponse *response);
 
@@ -253,7 +261,7 @@ void addKVDict(CC_HashTable *dict, char *key, char *value);
 #define getCookieValuesRequest(r, k) getValuesDict((r)->cookies, k)
 
 
-void setResponseBody(HTTPResponse *response, char *buffer, int contentLength);
+void setResponseBody(HTTPResponse *response, char *buffer, size_t contentLength);
 void init_code_to_phrase();
 
 int makeSuccessEmpty(HTTPResponse *response);

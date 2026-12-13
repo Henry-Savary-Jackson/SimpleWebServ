@@ -103,101 +103,6 @@ int chooseContentType(char *path, HTTPRequest *request, HTTPResponse *response)
     return 0;
 }
 
-
-int readChunksIntoFileDecompress(z_streamp strm, FILE *file, HTTPRequest *request, FileSystemHandler *handler)
-{
-    char *chunk = NULL;
-    int chunkSize = 0;
-    char outputChunk[FS_CHUNK_SIZE];
-    enum http_stream_status status_strm;
-    while ((status_strm = readNextChunk(request->inputStream, &chunk, &chunkSize)) != TRAILER_CHUNK_REACEHED)
-    {
-        if (status_strm != RECV_SUCCESS)
-        {
-            // error
-            return -1;
-        }
-        strm->avail_in = chunkSize;
-        strm->next_in = (Bytef *)chunk;
-        while (strm->avail_in > 0)
-        {
-            int n_inflated = inflateChunk(strm, sizeof(outputChunk), outputChunk);
-            if (n_inflated < 0)
-            {
-                return n_inflated;
-            }
-            int ret = writeToFile(file, outputChunk, n_inflated);
-            if (ret)
-            {
-                return -1;
-            }
-        }
-    }
-    readTrailerSection(request->inputStream, NULL);
-    return 1;
-}
-
-
-int readChunksIntoFile(FILE *file, HTTPRequest *request, FileSystemHandler *handler)
-{
-    char *chunk = NULL;
-    int chunkSize = 0;
-    enum http_stream_status status_strm;
-    while ((status_strm = readNextChunk(request->inputStream, &chunk, &chunkSize)) != TRAILER_CHUNK_REACEHED)
-    {
-        if (status_strm != RECV_SUCCESS)
-        {
-            // error/
-            return -1;
-        }
-        int ret = writeToFile(file, chunk, chunkSize);
-        if (ret)
-        {
-            return -1;
-        }
-    }
-    readTrailerSection(request->inputStream, NULL);
-    return 1;
-}
-int handleChunkedTransferCoding(FILE *file, HTTPRequest *request, FileSystemHandler *handler)
-{
-    z_stream strm;
-    int ret = 0;
-    switch (request->contentEncoding)
-    {
-    case GZIP:
-        ret = decode_gzip_prepare(&strm);
-        if (ret != Z_OK)
-        {
-            return -1;
-        }
-        break;
-    case DEFLATE:
-        ret = decode_zlib_prepare(&strm);
-        if (ret != Z_OK)
-        {
-            return -1;
-        }
-        break;
-    default:
-        return readChunksIntoFile(file, request, handler);
-        // just normal
-    }
-    return readChunksIntoFileDecompress(&strm, file, request, handler);
-}
-
-int handleTransferCodingRequest(FILE *file, HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler)
-{
-    switch (request->transferEncoding)
-    {
-    case CHUNKED:
-        return handleChunkedTransferCoding(file, request, handler);
-    default:
-        return decompressBody(request, request->transferEncoding);
-    }
-}
-
-
 enum http_handler_result findFileFilter(HTTPRequest *request, HTTPResponse *response, void *currentFilter)
 {
     if (!current_route)
@@ -343,14 +248,14 @@ int handleRequestContentEncoding(HTTPRequest *request, HTTPResponse *response, F
     switch (request->contentEncoding)
     {
     case GZIP:
-        ret = decode_gzip(request->body, request->contentLength, &newBodyPtr, &newSize);
+        ret = decode_gzip(request->bodyBuffer.ptr, request->contentLength, &newBodyPtr, &newSize);
         if (ret)
         {
             return ret;
         }
         break;
     case DEFLATE:
-        ret = decode_zlib(request->body, request->contentLength, &newBodyPtr, &newSize);
+        ret = decode_zlib(request->bodyBuffer.ptr, request->contentLength, &newBodyPtr, &newSize);
         if (ret)
         {
             return ret;
@@ -360,7 +265,8 @@ int handleRequestContentEncoding(HTTPRequest *request, HTTPResponse *response, F
         return 0;
     }
 
-    request->body = newBodyPtr;
+    resetGrowingBuffer(&request->bodyBuffer);
+    appendGrowingBuffer(&request->bodyBuffer, newBodyPtr, newSize);
     request->contentLength = newSize;
 
     return 0;
@@ -418,20 +324,6 @@ enum http_handler_result handlePOSTFile(HTTPRequest *request, HTTPResponse *resp
         return HTTP_ERROR;
     }
 
-    ret = handleTransferCodingRequest(current_file.stream, request, response, handler);
-
-    if (ret > 0)
-    {
-        ret = 0;
-        // done if you wrote to the file chunked
-        goto finish;
-    }
-
-    if (ret)
-    {
-        makeBadRequest(response, "Failed with Transfer-encoding!");
-        goto finish;
-    }
 
     if (request->contentLength == 0)
     {
@@ -448,7 +340,7 @@ enum http_handler_result handlePOSTFile(HTTPRequest *request, HTTPResponse *resp
         goto finish;
     }
     // if you didnt using chunked, then start writing the final body
-    ret = writeToFile(current_file.stream, request->body, request->contentLength);
+    ret = writeToFile(current_file.stream, request->bodyBuffer.ptr, request->contentLength);
 
     if (ret)
     {
@@ -471,35 +363,6 @@ file_line:
 
 finish:
     return ret;
-}
-
-int sendChunkCompressed(z_stream *strm, char *chunk, int size, int connfd, bool eof)
-{
-    int ret = 0;
-    strm->avail_in = size;
-    strm->next_in = (Bytef *)chunk;
-    char outChunk[compressBound(size)];
-    strm->next_out = (Bytef *)outChunk;
-    strm->avail_out = sizeof(outChunk);
-
-
-    while (strm->avail_in > 0)
-    {
-        unsigned long n_compressed = compressStream(strm, eof);
-
-        if (n_compressed > sizeof(outChunk))
-        {
-            return -1;
-        }
-        strm->avail_out = sizeof(outChunk);
-
-        int ret = sendChunk(connfd, outChunk, n_compressed);
-        if (ret < 0)
-        {
-            return ret;
-        }
-    }
-    return 0;
 }
 
 

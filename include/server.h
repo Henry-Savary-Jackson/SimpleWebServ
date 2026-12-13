@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <sys/stat.h>
 #include <threads.h>
+#include <fcntl.h>
 
 extern thread_local Arena arena ;
 
@@ -56,6 +57,7 @@ enum http_handler_result{
 };
 
 #define TIMEOUT 60
+#define MAX_EVENTS 1000
 
 #define ALLOWED_ORIGIN "http://localhost:5173"
 
@@ -115,6 +117,7 @@ extern thread_local Route* current_route;
 extern thread_local RequestHandler * current_handler ;
 extern thread_local RequestFile current_file ;
 extern CORSArgs glblCORS ;
+extern Server server ;
 
 void initRequestFilter(RequestFilter* filter, filterChainHandle callback, void* args);
 void setNextRequestFilter(RequestFilter* filter, RequestFilter* next);
@@ -143,12 +146,11 @@ enum http_handler_result httpCacheFilter(HTTPRequest *request, HTTPResponse *res
 enum http_handler_result setAllowHeader(HTTPResponse* response, Route* route);
 
 
-void initServer(Server** server_p, char* host, char* name, char* webroot , int maxWorkers);
+void initServer(Server* server, char* host, char* name, char* webroot , int maxWorkers);
 void setServerAddress(Server *server, char *ipAddr, int port) ;
 int bindSocket(Server* server);
 void freeServer(Server* server);
 void resetHandlerThread() ;
-void handleConnection(int connfd, Server *server) ;
 void launch(Server *server) ;
 void shutDownServer(Server* server);
 
@@ -170,3 +172,7 @@ void initFileSystemHandler(FileSystemHandler* fsHandler, char * pathPrefix, char
 void addFileSystemHandler(Router* router, FileSystemHandler* fsHandler);
 int handleDirectoryList(char * path, HTTPRequest *request, HTTPResponse *response, FileSystemHandler *handler);
 int createFileLine(char * path , char out[PATH_MAX], int* count );
+
+int setNonBlocking(int socketfd);
+
+enum http_handler_result prepareRequest(HTTPRequest *request, HTTPResponse *response, Server *server, bool* keepAlive);

@@ -8,6 +8,28 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <sys/types.h>
+
+enum http_outstream_status{
+    SEND_SUCCESS,
+    WAITING_FOR_SEND,
+    SEND_TIME_OUT,
+    RESPONSE_ENCODING_ERROR,
+    SEND_ERROR,
+};
+enum http_instream_status
+{
+    LF_REACHED,
+    EOF_REACHED,
+    TRAILER_CHUNK_REACHED,
+    EMPTY_LINE,
+    RECV_ERROR,
+    DECOMPRESS_ERROR,
+    RECV_SUCCESS,
+    BUF_TOO_BIG,
+    TIME_OUT,
+    WAITING_FOR_DATA
+};
+
 typedef struct
 {
     char *buf;
@@ -30,6 +52,7 @@ typedef struct
 void initGrowingBuffer(GrowingBuffer *buffer, int capacity);
 void appendGrowingBuffer(GrowingBuffer *buffer, char *src, size_t size);
 void increaseCapacityGrowingBuffer(GrowingBuffer* buffer, int amount);
+void resetGrowingBuffer(GrowingBuffer* buffer);
 
 void initString(String *str);
 void freeString(String *str);
@@ -81,7 +104,7 @@ void removePrefix(Path *path, Path *prefix);
 void sanitizePath(Path* path);
 int prefixMatchPaths(Path *prefix, Path *path);
 
-int sendDataTCP(int connfd, char * chunk , int size);
+enum http_outstream_status sendDataTCP(int connfd, char * chunk , size_t size, size_t* nTotalSent);
 
 int writeToFile(FILE *file, char *chunk, unsigned long size);
 int readFromFile(FILE *file, char *chunk, unsigned long size);

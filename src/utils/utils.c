@@ -20,7 +20,9 @@ void appendGrowingBuffer(GrowingBuffer *buffer, char *src, size_t size)
 {
     int newSize = (int)size + buffer->size;
     increaseCapacityGrowingBuffer(buffer, (int)size);
-    memcpy(buffer->ptr + buffer->size, src, size);
+    if (src != NULL){
+        memcpy(buffer->ptr + buffer->size, src, size);
+    }
     buffer->size = newSize;
 }
 
@@ -38,6 +40,10 @@ void increaseCapacityGrowingBuffer(GrowingBuffer *buffer, int amount)
         memcpy(new_ptr, buffer->ptr, buffer->size);
         buffer->ptr = new_ptr;
     }
+}
+
+void resetGrowingBuffer(GrowingBuffer* buffer){
+    buffer->size = 0;
 }
 
 

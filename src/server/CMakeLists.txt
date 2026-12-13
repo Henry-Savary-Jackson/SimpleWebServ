@@ -13,6 +13,7 @@ set(CMAKE_CXX_EXTENSIONS ON)
 set(CMAKE_BUILD_TYPE Debug)
 
 add_library(server STATIC server.c fshandler.c router.c  dirlist.c
-    options.c filterchain.c)
+    options.c filterchain.c
+    reactor.c)
 target_include_directories( server PUBLIC ../../include)
 target_include_directories( server  PUBLIC ../../lib/collectc/src/include)

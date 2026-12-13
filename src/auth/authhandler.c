@@ -48,7 +48,6 @@ int readFile(char *path, HTTPRequest *request, HTTPResponse *response, void *han
     setResponseBody(response, bufferBody.ptr, bufferBody.size);
 
 
-    sendResponse(response, connfd);
     return 0;
 }
 

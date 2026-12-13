@@ -8,58 +8,55 @@
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <sys/types.h>
-int readBodyChunked(HTTPRequest *request)
+enum http_instream_status readBodyChunked(HTTPRequest *request)
 {
-    char *chunk = NULL;
-    int chunkSize = 0;
-    GrowingBuffer bodyGrowingBuffer;
-    initGrowingBuffer(&bodyGrowingBuffer, HTTP_STREAM_INIT_BUFFER);
+    enum http_instream_status status_strm;
 
-    enum http_stream_status status_strm = readNextChunk(request->inputStream, &chunk, &chunkSize);
-
-    while ((status_strm = readNextChunk(request->inputStream, &chunk, &chunkSize)) != TRAILER_CHUNK_REACEHED)
+    while ((status_strm = readNextChunk(request->inputStream)) != TRAILER_CHUNK_REACHED)
     {
         if (status_strm != LF_REACHED)
         {
-            return -1;
+            return status_strm;
         }
-        appendGrowingBuffer(&bodyGrowingBuffer, chunk, chunkSize);
-    }
-    readTrailerSection(request->inputStream, NULL);
-    //
-    request->body = bodyGrowingBuffer.ptr;
-    request->contentLength = bodyGrowingBuffer.size;
-    return 0;
-}
-enum http_stream_status readNextChunk(HTTPStream *stream, char **out, int *size)
-{
-    const int BASE = 16;
-    char *sizeS;
-    char *sizeScharter;
-    int sizeSLen;
-    enum http_stream_status stat = readLine(stream, &sizeSLen, &sizeS);
-    if (stat != LF_REACHED)
-    {
-        // error
-        return stat;
-    }
-    *size = (int)strtol(sizeS, &sizeScharter, BASE);
-    if (*size <= 0)
-    {
-        return TRAILER_CHUNK_REACEHED;
-    }
-    stat = consumeBody(stream, out, *size + HTTP_LINE_END_TOK_SIZE);
-    if (stat != RECV_SUCCESS)
-    {
-        return stat;
+        appendGrowingBuffer(&request->bodyBuffer,
+                            request->inputStream->currentChunk,
+                            request->inputStream->currentChunkSize);
+        request->inputStream->currentChunk = NULL;
+        request->inputStream->currentChunkSize = -1;
+        request->inputStream->chunkState = CHUNK_SIZE;
     }
     return RECV_SUCCESS;
 }
-enum http_stream_status readTrailerSection(HTTPStream *stream, CC_HashTable *trailerParams)
+enum http_instream_status readNextChunk(HTTPStream *stream)
+{
+    const int BASE = 16;
+    switch (stream->chunkState)
+    {
+    case CHUNK_SIZE:
+        char *sizeS;
+        int sizeSLen;
+        enum http_instream_status stat = readLine(stream, &sizeSLen, &sizeS);
+        if (stat != LF_REACHED)
+        {
+            // error
+            return stat;
+        }
+        stream->currentChunkSize = (int)strtol(sizeS, NULL, BASE);
+        stream->chunkState = CHUNK_BODY;
+    case CHUNK_BODY:
+        stat = consumeBody(stream, &stream->currentChunk, stream->currentChunkSize + HTTP_LINE_END_TOK_SIZE);
+        if (stat != RECV_SUCCESS)
+        {
+            return stat;
+        }
+        return stream->currentChunkSize > 0 ? RECV_SUCCESS : TRAILER_CHUNK_REACHED;
+    }
+}
+enum http_instream_status readTrailerSection(HTTPStream *stream, CC_HashTable *trailerParams)
 {
 
     // Do nothing for now
-    enum http_stream_status status;
+    enum http_instream_status status;
     int lineLength;
     char *lineBuf;
     while ((status = readLine(stream, &lineLength, &lineBuf) != EMPTY_LINE))
@@ -76,54 +73,49 @@ enum http_stream_status readTrailerSection(HTTPStream *stream, CC_HashTable *tra
 
 /** send body chunks
  */
-int sendChunk(int connfd, char *chunk, unsigned long size)
-
+enum http_outstream_status sendChunk(HTTPStream* stream, char *chunk, unsigned long size)
 {
     const int maxSizeHex = 16;
     char outBuffer[size + maxSizeHex + (2 * HTTP_LINE_END_TOK_SIZE) + 1];
-    snprintf(outBuffer, maxSizeHex, "%x%s", (uint)size, HTTP_LINE_END_TOK);
-
-    int offset = (int)strlen(outBuffer);
-
+    size_t totalSize = snprintf(outBuffer, maxSizeHex, "%x%s", (uint)size, HTTP_LINE_END_TOK);
     // add chunk data to buffer
-    memcpy(outBuffer+offset, chunk, size);
-    offset += size;
+    memcpy(outBuffer + totalSize, chunk, size);
+    totalSize += size;
 
     // add final end CRLF
-    memcpy(outBuffer+offset, HTTP_LINE_END_TOK, HTTP_LINE_END_TOK_SIZE);
-    offset+= HTTP_LINE_END_TOK_SIZE;
+    memcpy(outBuffer + totalSize, HTTP_LINE_END_TOK, HTTP_LINE_END_TOK_SIZE);
+    totalSize += HTTP_LINE_END_TOK_SIZE;
 
-    int result = sendDataTCP(connfd, outBuffer, offset);
-    if (result < 0)
-    {
-        return result;
-    }
-    return 0;
+    size_t nSent = 0;
+    appendGrowingBuffer(&stream->outBuffer, outBuffer, totalSize);
+    enum http_outstream_status result = sendDataTCP(stream->connfd, outBuffer, totalSize, &nSent);
+    stream->sendoffset += nSent;
+
+    return result;
 }
-int sendFinalChunk(int connfd)
+enum http_outstream_status sendFinalChunk(HTTPStream* stream)
 {
-    return sendChunk(connfd, "\0", 0);
+    return sendChunk(stream, "", 0);
 }
-int sendTrailerChunk(int connfd, CC_HashTable *trailerParams)
+enum http_outstream_status sendTrailerChunk(HTTPStream* stream, CC_HashTable *trailerParams)
 {
-    return 0;
+    return SEND_SUCCESS;
 }
-int sendBodyChunks(int connfd, HTTPResponse *response, int maxChunkSize)
+enum http_outstream_status sendBodyChunks(HTTPResponse *response, int maxChunkSize)
 {
-    int currentIndex = 0;
     size_t contentLength = response->contentLength;
-    while (currentIndex < contentLength)
+    HTTPStream* stream = response->stream;
+    while (stream->sendoffset < contentLength)
     {
 
-        size_t nLeft = contentLength - currentIndex;
+        size_t nLeft = contentLength - response->sentIndex ;
         size_t size = (nLeft >= maxChunkSize) ? maxChunkSize : nLeft;
-        int result = sendChunk(connfd, response->body + currentIndex, maxChunkSize);
-        if (result)
+        enum http_outstream_status result = sendChunk(stream, response->body + response->sentIndex, size);
+        if (result != SEND_SUCCESS && result != WAITING_FOR_SEND)
         {
             return result;
         }
-        currentIndex += maxChunkSize;
+        response->sentIndex += size;
     }
-    int result = sendFinalChunk(connfd);
-    return result;
+    return sendFinalChunk(stream);;
 }

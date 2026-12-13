@@ -8,17 +8,24 @@
 #include "threadpool.h"
 #include "utils.h"
 #include <arpa/inet.h>
+#include <asm-generic/errno-base.h>
 #include <asm-generic/errno.h>
+#include <bits/pthreadtypes.h>
 #include <curl/curl.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <parser.h>
+#include <pthread.h>
+#include <reactor.h>
+#include <sched.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/epoll.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -26,14 +33,15 @@
 #include <time.h>
 #include <unistd.h>
 
-#define MAX_CONN 5
+#define MAX_CONN 10000
 
 thread_local Arena arena;
 thread_local Connection connection;
 thread_local Route *current_route = NULL;
-thread_local RequestHandler * current_handler = NULL;
+thread_local RequestHandler *current_handler = NULL;
 thread_local RequestFile current_file;
 Arena glblArena;
+Server server;
 CORSArgs glblCORS = {false, "*"};
 
 void *custom_alloc(size_t size)
@@ -75,11 +83,9 @@ char *glbl_custom_strdup(char *str)
     return arena_strdup(&glblArena, str);
 }
 
-void initServer(Server **server_p, char *host, char *name, char *webroot, int maxWorkers)
+void initServer(Server *server, char *host, char *name, char *webroot, int maxWorkers)
 {
 
-    Server *server = malloc(sizeof(Server));
-    *server_p = server;
 
     server->host = arena_strdup(&arena, host);
     server->name = arena_strdup(&arena, name);
@@ -135,6 +141,11 @@ void setServerAddress(Server *server, char *ipAddr, int port)
     server->sock.sin_family = AF_INET;
 }
 
+int setNonBlocking(int socketfd)
+{
+    return fcntl(socketfd, F_SETFL, O_NONBLOCK);
+}
+
 int bindSocket(Server *server)
 {
     // initialize
@@ -142,6 +153,12 @@ int bindSocket(Server *server)
     if (setsockopt(server->socketfd, SOL_SOCKET, SO_REUSEADDR, &reuseaddr, sizeof(reuseaddr)))
     {
         perror("setsockopt failed");
+        return -1;
+    }
+
+    if (setNonBlocking(server->socketfd))
+    {
+        perror("set non block failed");
         return -1;
     }
 
@@ -165,70 +182,121 @@ void callbackAccept(void *data)
         int connfd;
         Server *server;
     } *args = data;
-    handleConnection(args->connfd, args->server);
     shutdown(args->connfd, SHUT_WR);
     close(args->connfd);
     free(data);
 }
 
+void *fileEventCallBack(void *arg)
+{
+    struct
+    {
+        Reactor *reactor;
+        struct epoll_event *event;
+    } *args = arg;
+
+    int socketfd = args->event->data.fd;
+    HTTPSocket *socket;
+    enum cc_stat ret = cc_hashtable_get(args->reactor->fdToHTTPSocket, &socketfd, (void **)&socket);
+    if (ret != CC_OK)
+    {
+        // error
+        return NULL;
+    }
+    if (args->event->events & EPOLLHUP)
+    {
+        pthread_mutex_lock(&socket->writeMutex);
+        while (socket->isWriting)
+        {
+            pthread_cond_wait(&socket->isWritingCondition, &socket->writeMutex);
+        }
+        closeSocket(socket);
+        pthread_mutex_unlock(&socket->writeMutex);
+    }
+    else if (args->event->events & EPOLLIN)
+    {
+        read_handler(args->reactor, socket);
+    }
+    else if (args->event->events & EPOLLOUT)
+    {
+        write_handler(args->reactor, socket);
+    }
+    arena_reset(&arena);
+    return NULL;
+}
+
 
 void launch(Server *server)
 {
+
     int listen_result = listen(server->socketfd, MAX_CONN);
+
     if (listen_result)
     {
         printf("Error listening!\n");
         return;
     }
     startThreadPool(&server->pool);
+    int epollfd = epoll_create1(0);
+
+    struct epoll_event event;
+    event.events = EPOLLIN | EPOLLOUT | EPOLLET;
+    event.data.fd = server->socketfd;
+
+    if (epoll_ctl(epollfd, EPOLL_CTL_ADD, server->socketfd, &event) == -1)
+    {
+        perror("epoll_ctl: server_fd");
+        return;
+    }
+
+    struct epoll_event events[MAX_EVENTS];
+
+    Reactor reactor;
+    initReactor(&reactor, server, epollfd);
+
     while (true)
     {
-        struct sockaddr_in cli;
-
-        int len = sizeof(cli);
-
-        int connfd = accept(server->socketfd, (struct sockaddr *)&cli, (socklen_t *)&len);
-
-        if (connfd < 0)
+        int nevents = epoll_wait(epollfd, events, MAX_EVENTS, 0);
+        if (nevents < 0)
         {
-            if (errno && errno != EINTR)
+            switch (errno)
             {
-                printf("\npid:%d Server accept failed!\n", getpid());
-                return;
+            case EINTR:
+                continue;
+            default:
+                break;
             }
-            continue;
         }
-        struct timeval timeout;
-        timeout.tv_sec = TIMEOUT;
-        timeout.tv_usec = 0;
-
-        if (setsockopt(connfd, SOL_SOCKET, SO_RCVTIMEO, (const char *)&timeout, sizeof timeout))
+        for (int i = 0; i < nevents; i++)
         {
-            perror("setsockopt failed");
-            return;
+            if ((events[i].events & EPOLLIN) && events[i].data.fd == server->socketfd)
+            {
+                accept_handler(&reactor, server->socketfd);
+                continue;
+            }
+
+            pthread_t *thread = glbl_custom_alloc(sizeof(pthread_t));
+            struct
+            {
+                Reactor *reactor;
+                struct epoll_event *event;
+            } *arg = glbl_custom_alloc(sizeof(reactor) + sizeof(struct epoll_event *));
+            arg->event = &events[i];
+            arg->reactor = &reactor;
+            pthread_create(thread, NULL, fileEventCallBack, arg);
         }
-
-
-        // link thread pool server nad socket fd to new thread
-        typedef struct
-        {
-            int connfd;
-            Server *server;
-        } callback_args;
-        callback_args *args = malloc(sizeof(callback_args));
-        args->connfd = connfd;
-        args->server = server;
-        submitTask(&server->pool, callbackAccept, args);
     }
 }
 
 // use for route matching
-enum http_method getIntendedHTTPMethod(HTTPRequest* request){
-    enum http_method method_match  = request->method;
+enum http_method getIntendedHTTPMethod(HTTPRequest *request)
+{
+    enum http_method method_match = request->method;
     if (request->method == OPTIONS)
     {
-        char * request_method_header = getHeader(request,REQUEST_CORS_METHOD_HEADER_NAME );
-        if (request_method_header == NULL){
+        char *request_method_header = getHeader(request, REQUEST_CORS_METHOD_HEADER_NAME);
+        if (request_method_header == NULL)
+        {
             // the header is not found, failed to match route then
             return UNKNOWN_METHOD;
         }
@@ -239,7 +307,8 @@ enum http_method getIntendedHTTPMethod(HTTPRequest* request){
 
 int checkHTTPMethod(Route *route, enum http_method method)
 {
-    if (method == OPTIONS){
+    if (method == OPTIONS)
+    {
         return 0;
     }
     return route->handlers[method].filterChain.size > 0 ? 0 : -1;
@@ -289,51 +358,11 @@ enum http_handler_result enterRouteFilter(HTTPRequest *request, HTTPResponse *re
     return handleRequestRouter(current_route, request, response);
 }
 
-enum http_handler_result prepareRequest(HTTPRequest *request, HTTPResponse *response, Server *server)
+
+void resetHandlerThread()
 {
-    int result = scanFirstLine(request);
-    if (result == -1)
+    if (curl)
     {
-        makeBadRequest(response, "Failed to read first line!");
-        return FIRST_LINE_ERROR;
-    }
-
-    result = scanHeaders(request);
-
-    if (result == -1)
-    {
-        makeBadRequest(response, "Failed to read headers!");
-        return HEADER_ERROR;
-    }
-
-    setRequest(response, request);
-
-    result = prepareHTTPRequestMetadata(request, response);
-    if (result < 0)
-    {
-        makeBadRequest(response, "Failed to parse metadata!");
-        return METADATA_ERROR;
-    }
-
-    result = transferCodingFilter(request, response, NULL);
-    if (result < 0)
-    {
-        makeBadRequest(response, "Failed to scan body!");
-        return SCAN_BODY_ERROR;
-    }
-
-    result = encodingFilter(request, response, NULL);
-    if (result < 0)
-    {
-        makeBadRequest(response, "Failed to decompress body!");
-        return SCAN_BODY_ERROR;
-    }
-
-    return SUCCESSFUL;
-}
-
-void resetHandlerThread() {
-    if (curl){
         curl_free(curl);
     }
     curl = curl_easy_init();
@@ -341,50 +370,6 @@ void resetHandlerThread() {
     current_route = NULL;
     current_handler = NULL;
     memset(&current_file, 0, sizeof(current_file));
-}
-
-
-
-
-void handleConnection(int connfd, Server *server)
-{
-    bool keepAlive = true;
-    connection.connfd = connfd;
-    while (keepAlive)
-    {
-        // reset current user
-        resetHandlerThread();
-
-        HTTPRequest request;
-        initHTTPRequest(&request);
-
-        HTTPResponse response;
-        initHTTPResponse(&response);
-
-        HTTPStream inStream;
-        initHTTPStream(&inStream, connfd);
-        request.inputStream = &inStream;
-
-
-        enum http_handler_result handler_result = prepareRequest(&request, &response, server);
-        if (handler_result != SUCCESSFUL)
-        {
-            keepAlive = false;
-            goto send_resp;
-        }
-
-        enum http_handler_result fc_result = passRequestToFilterChain(&server->filterChain, &request, &response);
-
-    send_resp:
-        sendResponse(&response, connfd);
-    free_code:
-        if (current_file.stream){
-            fclose(current_file.stream);
-        }
-        freeHTTPRequest(&request);
-        freeHTTPResponse(&response);
-        arena_reset(&arena);
-    }
 }
 
 

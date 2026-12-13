@@ -4,9 +4,12 @@
 #include "memory/cc_dynamic_pool.h"
 #include "server.h"
 #include <asm-generic/errno-base.h>
+#include <asm-generic/errno.h>
 #include <assert.h>
 #include <errno.h>
 #include <http.h>
+#include <pthread.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -32,7 +35,7 @@ const int HTTP_SERVER_ERROR = 500;
 
 const char *HTTP_OK_PHRASE = "OK";
 const char *HTTP_NO_CONTENT_PHRASE = "No Content";
-const char * HTTP_PARTIAL_CONTENT_PHRASE = "Partial Content";
+const char *HTTP_PARTIAL_CONTENT_PHRASE = "Partial Content";
 const char *HTTP_MOVED_PHRASE = "Moved Permanently";
 const char *HTTP_NOT_MODIFIED_PHRASE = "Not Modified";
 const char *HTTP_BAD_REQUEST_PHRASE = "Bad Request";
@@ -77,121 +80,121 @@ const char *http_content_type_arr[HTTP_NUM_SUPPORTED_CONTENT_TYPE + 1] = {
 
 void initHTTPStream(HTTPStream *stream, int connfd)
 {
-    stream->capacity = HTTP_STREAM_INIT_BUFFER;
     stream->connfd = connfd;
     stream->tokenIndex = 0;
-    stream->ptr = custom_alloc(stream->capacity);
-    stream->writeoffset = 0;
+    initGrowingBuffer(&stream->inBuffer, HTTP_STREAM_INIT_BUFFER);
+    initGrowingBuffer(&stream->outBuffer, HTTP_STREAM_INIT_BUFFER);
     stream->consumedoffset = 0;
-    stream->head = 0;
+    stream->sendoffset = 0;
+    stream->readHead = 0;
+
+    stream->currentChunk = NULL;
+    stream->currentChunkSize = 0;
+    stream->chunkState = CHUNK_SIZE;
+    // init mutex
 }
-enum http_stream_status consumeUntilLineFeed(HTTPStream *stream)
+enum http_instream_status consumeUntilLineFeed(HTTPStream *stream)
 {
 
     bool carriageReturn = false;
-    while (stream->head < stream->writeoffset)
+    while (stream->readHead < stream->inBuffer.size)
     {
-        char currentChar = stream->ptr[stream->head];
-        stream->head++;
+        char currentChar = stream->inBuffer.ptr[stream->readHead];
+        stream->readHead++;
 
         stream->tokenIndex = (currentChar == HTTP_LINE_END_TOK[stream->tokenIndex]) ? stream->tokenIndex + 1 : 0;
         if (stream->tokenIndex >= HTTP_LINE_END_TOK_SIZE)
         {
             // set to be null terminated, so that sscanf and strlen works
-            stream->ptr[stream->head - HTTP_LINE_END_TOK_SIZE] = 0;
+            stream->inBuffer.ptr[stream->readHead - HTTP_LINE_END_TOK_SIZE] = 0;
             stream->tokenIndex = 0;
             return LF_REACHED;
         }
 
         if (carriageReturn)
-            stream->ptr[stream->head - HTTP_LINE_END_TOK_SIZE] = ' ';
+        {
+            stream->inBuffer.ptr[stream->readHead - HTTP_LINE_END_TOK_SIZE] = ' ';
+        }
         // replace lone CR with space according to RFC 9112
 
         carriageReturn = !carriageReturn && currentChar == '\r'; // detect lone carriage return
     }
     return EOF_REACHED;
 }
-enum http_stream_status readLine(HTTPStream *stream, int *lineLength, char **output)
+enum http_instream_status readLine(HTTPStream *stream, int *lineLength, char **output)
 {
-    enum http_stream_status lineReadStatus;
-    while ((lineReadStatus = consumeUntilLineFeed(stream)) != LF_REACHED)
+    do
     {
-        // receive more data until a line feed is reached
-        enum http_stream_status recvStat = receiveData(stream);
+        if (stream->consumedoffset < stream->inBuffer.size){
+            continue;
+        }
+        enum http_instream_status recvStat = receiveData(stream);
         if (recvStat != RECV_SUCCESS)
         {
             return recvStat;
         }
-    }
-    *lineLength = stream->head - stream->consumedoffset - HTTP_LINE_END_TOK_SIZE;
-    *output = stream->ptr + stream->consumedoffset;
-    stream->consumedoffset = stream->head;
+    } while (consumeUntilLineFeed(stream) != LF_REACHED);
+
+    *lineLength = stream->readHead - stream->consumedoffset - HTTP_LINE_END_TOK_SIZE;
+    *output = stream->inBuffer.ptr + stream->consumedoffset;
+    stream->consumedoffset = stream->readHead;
     return *lineLength > 0 ? LF_REACHED : EMPTY_LINE;
 }
 
 void consumeUntilEOF(HTTPStream *stream, char *dest, int *nWritten)
 {
-    *nWritten = stream->writeoffset - stream->consumedoffset;
+    *nWritten = stream->inBuffer.size - stream->consumedoffset;
     assert(nWritten >= 0);
-    memcpy(dest, stream->ptr + stream->consumedoffset, *nWritten);
-    stream->consumedoffset = stream->writeoffset;
+    memcpy(dest, stream->inBuffer.ptr + stream->consumedoffset, *nWritten);
+    stream->consumedoffset = stream->inBuffer.size;
 }
 
-enum http_stream_status consumeBody(HTTPStream *stream, char **out, int contentLength)
+enum http_instream_status consumeBody(HTTPStream *stream, char **out, int contentLength)
 {
 
-    enum http_stream_status status;
-    while (stream->writeoffset - stream->consumedoffset < contentLength &&
-           ((status = receiveData(stream)) == RECV_SUCCESS))
+    enum http_instream_status status;
+    while (stream->inBuffer.size - stream->consumedoffset < contentLength)
     {
         // if the error code is simply the handling of a signal, then just
-        // continue
-        if (status == RECV_ERROR)
+        enum http_instream_status status = receiveData(stream);
+        if (status != RECV_SUCCESS)
         {
             return status;
         }
+        // continue
     }
-    *out = stream->ptr + stream->consumedoffset;
+    *out = stream->inBuffer.ptr + stream->consumedoffset;
     stream->consumedoffset += contentLength;
-    stream->head = stream->consumedoffset;
+    stream->readHead = stream->consumedoffset;
     return RECV_SUCCESS;
 }
 
-enum http_stream_status receiveData(HTTPStream *stream)
+enum http_instream_status receiveData(HTTPStream *stream)
 {
 
     int nWritten = 0;
-    while ((nWritten = (int)recv(stream->connfd,
-                                 stream->ptr + stream->writeoffset,
-                                 stream->capacity - stream->writeoffset,
-                                 0)) <= 0)
+    size_t max_recv = stream->inBuffer.capacity - stream->inBuffer.size;
+    int oldReadOffset = stream->inBuffer.size;
+    while ((nWritten = (int)recv(stream->connfd, stream->inBuffer.ptr + oldReadOffset, max_recv, 0)) <= 0)
     {
-        if (errno != EINTR)
+
+        if (errno == EWOULDBLOCK || errno == EAGAIN)
         {
+            return WAITING_FOR_DATA;
+            // cant do in swithc due to duplicate values on my system but potentiall different on others
+        }
+        switch (errno)
+        {
+        case EINTR:
+            continue;
+        default:
             // some other exception aside fron intterupt from signal handling
             return RECV_ERROR;
         }
     }
-    stream->writeoffset += nWritten;
-    if (stream->writeoffset >= stream->capacity)
-    {
-        if (stream->capacity >= HTTP_STREAM_MAX_BUFFER)
-        {
-            // buffer is much bigger than it should realistically get
-            return BUF_TOO_BIG;
-        }
-        // grow
-        // double cap
-        stream->capacity <<= 1;
-        // realloc
-        char *new_ptr = custom_alloc(stream->capacity);
-        // copy exisitng data to new pointer
-        int nUnconsumed = stream->writeoffset - stream->consumedoffset;
-        memcpy(new_ptr + stream->consumedoffset, stream->ptr + stream->consumedoffset, nUnconsumed);
-        // free old
-        custom_free(stream->ptr);
-        stream->ptr = new_ptr;
-    }
+
+    appendGrowingBuffer(&stream->inBuffer, NULL, nWritten);
+
     return RECV_SUCCESS;
 }
 
@@ -211,21 +214,22 @@ void configureHTTPDictGlobal(CC_HashTableConf *conf)
     conf->key_length = KEY_LENGTH_VARIABLE;
     conf->hash = STRING_HASH;
     conf->key_compare = CC_CMP_STRING;
-    conf->mem_alloc =glbl_custom_alloc;
+    conf->mem_alloc = glbl_custom_alloc;
     conf->mem_calloc = glbl_custom_calloc;
     conf->mem_free = glbl_custom_free;
 }
 
 
-int initHTTPRequest(HTTPRequest *request)
+int initHTTPRequest(HTTPRequest *request, HTTPStream *stream)
 {
     request->method = GET;
     request->uri = NULL;
     request->version = NULL;
     request->contentLength = 0;
-    request->body = NULL;
+    initGrowingBuffer(&request->bodyBuffer, 128);
     request->transferEncoding = IDENTITY_ENCODING;
     request->contentEncoding = IDENTITY_ENCODING;
+    request->inputStream = stream;
     initPath(&request->uriPath);
 
     CC_HashTableConf htConf;
@@ -255,18 +259,20 @@ void freeHTTPRequest(HTTPRequest *request)
     // cc_dynamic_pool_destroy(request->pool);
 }
 
-int initHTTPResponse(HTTPResponse *response)
+int initHTTPResponse(HTTPResponse *response, HTTPRequest *request)
 {
     response->contentLength = 0;
     response->statusCode = HTTP_OK;
     response->body = NULL;
     response->headers = NULL;
-    response->request = NULL;
+    response->request = request;
     response->contentEncoding = IDENTITY_ENCODING;
     response->transferEncoding = IDENTITY_ENCODING;
     response->contentType = NULL;
     response->containsBody = true;
     response->version = "1.1";
+    response->stream = request->inputStream;
+    response->sentIndex = 0;
 
     CC_HashTableConf htConf;
     configureHTTPDict(&htConf);
@@ -285,7 +291,7 @@ int initHTTPResponse(HTTPResponse *response)
     return 0;
 }
 
-void setResponseBody(HTTPResponse *response, char *buffer, int contentLength)
+void setResponseBody(HTTPResponse *response, char *buffer, size_t contentLength)
 {
     response->contentLength = contentLength;
 
@@ -356,7 +362,8 @@ CC_Deque *getValuesDict(CC_HashTable *dict, char *key)
     return deque;
 }
 
-void initKVValues(CC_Deque** values){
+void initKVValues(CC_Deque **values)
+{
     CC_DequeConf conf;
     cc_deque_conf_init(&conf);
     conf.mem_alloc = custom_alloc;
@@ -365,7 +372,8 @@ void initKVValues(CC_Deque** values){
     cc_deque_new_conf(&conf, values);
 }
 
-void putKVDict(CC_HashTable *dict, char *key, char *value){
+void putKVDict(CC_HashTable *dict, char *key, char *value)
+{
 
     CC_Deque *valueQueue = getValuesDict(dict, key);
     if (valueQueue != NULL)
@@ -391,8 +399,8 @@ void addKVDict(CC_HashTable *dict, char *key, char *value)
 }
 
 
-
-int makeSuccessEmpty(HTTPResponse* response){
+int makeSuccessEmpty(HTTPResponse *response)
+{
     response->contentEncoding = IDENTITY_ENCODING;
     response->transferEncoding = IDENTITY_ENCODING;
     response->statusCode = HTTP_OK;

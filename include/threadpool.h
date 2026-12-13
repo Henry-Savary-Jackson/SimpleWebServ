@@ -7,7 +7,7 @@
 #include <bits/pthreadtypes.h>
 #include <stdatomic.h>
 
-#include <arena.h>
+#include "arena.h"
 #include <threads.h>
 
 

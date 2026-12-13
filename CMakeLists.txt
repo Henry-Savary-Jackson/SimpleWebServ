@@ -25,6 +25,7 @@ add_subdirectory(src/auth)
 
 add_executable(output
         src/main.c
+        include/reactor.h
 )
 
 target_include_directories(output PRIVATE  include lib/collectc/src/include)

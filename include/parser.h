@@ -59,37 +59,36 @@ typedef struct
 
 extern thread_local magic_t magic;
 
-int scanFirstLine(HTTPRequest *request);
-int scanHeaders(HTTPRequest *request);
+enum http_instream_status scanFirstLine(HTTPRequest *request);
+enum http_instream_status scanHeaders(HTTPRequest *request);
 
-int scanBody(HTTPRequest *request);
+enum http_instream_status scanBody(HTTPRequest *request);
 int decompressBody(HTTPRequest *request, enum http_encoding encoding);
-int scanNextRequest(HTTPRequest *request, bool *keepAliv, int *status);
 
-int sendResponse(HTTPResponse *response, int connfd);
+enum http_outstream_status sendResponse(HTTPResponse *response);
 int encodeHeaders(CC_HashTable* headers, GrowingBuffer *buffer);
 #define encodeHeadersResponse(r, b) encodeHeaders((r)->headers, b);
 
 int encodeResponseBody(HTTPResponse *response, GrowingBuffer *buffer);
 int prepareHTTPResponseStatusLine(HTTPResponse *response, GrowingBuffer *buffer);
-int prepareHTTPResponseMetadata(HTTPResponse *response);
-int prepareHTTPRequestMetadata(HTTPRequest *request, HTTPResponse *response);
+int prepareHTTPResponse(HTTPResponse *response);
+int prepareHTTPRequestMetadata(HTTPRequest *request);
 int prepareResponseBody(HTTPResponse *response);
-int compressReponseBody(HTTPResponse *response, enum http_encoding encoding);
+int compressResponseBody(HTTPResponse *response, enum http_encoding encoding);
 
 
 /* Chunked body reading
 */
-int readBodyChunked(HTTPRequest *request);
-enum http_stream_status readNextChunk(HTTPStream *stream, char **out, int *size);
-enum http_stream_status readTrailerSection(HTTPStream *stream, CC_HashTable *trailerParams);
+enum http_instream_status readBodyChunked(HTTPRequest *request);
+enum http_instream_status readNextChunk(HTTPStream *stream);
+enum http_instream_status readTrailerSection(HTTPStream *stream, CC_HashTable *trailerParams);
 
 /** send body chunks
  */
-int sendChunk(int connfd, char *chunk, unsigned long size);
-int sendFinalChunk(int connfd);
-int sendTrailerChunk(int connfd, CC_HashTable *trailerParams);
-int sendBodyChunks(int connfd, HTTPResponse *response, int maxChunkSize);
+enum http_outstream_status sendChunk(HTTPStream* stream, char *chunk, unsigned long size);
+enum http_outstream_status sendFinalChunk(HTTPStream* stream);
+enum http_outstream_status sendTrailerChunk(HTTPStream* stream, CC_HashTable *trailerParams);
+enum http_outstream_status sendBodyChunks(HTTPResponse *response, int maxChunkSize);
 
 /*
  *
@@ -134,8 +133,8 @@ unsigned long compressStream(z_streamp strm, bool isEOF);
 int inflateChunk(z_streamp strm, int outSize, char *outChunk);
 
 
-int transferCodingFilter(HTTPRequest *request, HTTPResponse *response,  void *args);
-int encodingFilter(HTTPRequest *request, HTTPResponse *response, void *args);
+enum http_instream_status handleTransferCodingRequest(HTTPRequest *request);
+int handleEncodingRequest(HTTPRequest *request);
 
 int parseCookies(char *cookiesStr, HTTPRequest *request);
 int encodeCookies(HTTPResponse *response);

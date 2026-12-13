@@ -13,6 +13,7 @@
 #include <errno.h>
 #include <linux/limits.h>
 #include <parser.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,13 +37,15 @@ int handleQueryParam(char *inStr, void *args)
         perror("invalid query params");
         return -1;
     }
-    char * key_decoded = url_decode(key, strlen(key));
-    if (!key_decoded){
+    char *key_decoded = url_decode(key, strlen(key));
+    if (!key_decoded)
+    {
         perror("invalid url decoding key");
         return -2;
     }
-    char * value_decoded = url_decode(value, strlen(value));
-    if (!value_decoded){
+    char *value_decoded = url_decode(value, strlen(value));
+    if (!value_decoded)
+    {
         perror("invalid url decoding value");
         return -3;
     }
@@ -57,14 +60,14 @@ int parseQueryParameters(char *queryParams, HTTPRequest *request)
     return 0;
 }
 
-int scanFirstLine(HTTPRequest *request)
+enum http_instream_status scanFirstLine(HTTPRequest *request)
 {
     char *firstLine = NULL;
     int lineLength = 0;
-    enum http_stream_status status = readLine(request->inputStream, &lineLength, &firstLine);
+    enum http_instream_status status = readLine(request->inputStream, &lineLength, &firstLine);
     if (status != LF_REACHED)
     {
-        return -1;
+        return status;
     }
 
     assert(firstLine);
@@ -75,7 +78,9 @@ int scanFirstLine(HTTPRequest *request)
     char method[METHOD_MAX_SIZE];
     char version[METHOD_MAX_SIZE];
 
-    uint count = sscanf(request->inputStream->ptr, "%15s %s HTTP/%15s", method, location, version);
+
+    uint count = sscanf(firstLine, "%15s %s HTTP/%15s", method, location, version);
+
     if (count != 3)
     {
         return -1;
@@ -90,29 +95,27 @@ int scanFirstLine(HTTPRequest *request)
             return -1;
         }
     }
-
     request->method = HTTP_METHOD(method);
-
 
     request->uri = url_decode(uri, strlen(uri));
 
     request->version = custom_strdup(version);
 
     stringToPath(&request->uriPath, request->uri);
-    return 0;
+    return RECV_SUCCESS;
 }
 
-int scanHeaders(HTTPRequest *request)
+enum http_instream_status scanHeaders(HTTPRequest *request)
 {
     int lineLength = 0;
     char *line = NULL;
-    enum http_stream_status streamStatus;
+    enum http_instream_status streamStatus;
     while ((streamStatus = readLine(request->inputStream, &lineLength, &line)) != EMPTY_LINE)
     {
         if (streamStatus != LF_REACHED)
         {
             // an error occurred
-            return -1;
+            return streamStatus;
         }
         assert(lineLength > 0);
         // parse current line to a header key value pair
@@ -125,23 +128,30 @@ int scanHeaders(HTTPRequest *request)
 
         addHeader(request, key, value);
     }
-    return 0;
+    return RECV_SUCCESS;
 }
 
-int scanBody(HTTPRequest *request)
+enum http_instream_status scanBody(HTTPRequest *request)
 {
     // read body of message using content length
-    enum http_stream_status strStatus = consumeBody(request->inputStream, &request->body, request->contentLength);
-    if (strStatus != RECV_SUCCESS)
+
+    enum http_instream_status retTransferCoding = handleTransferCodingRequest(request);
+    if (retTransferCoding != RECV_SUCCESS)
     {
-        return -1;
+        return retTransferCoding;
     }
-    return 0;
+    // TODO  handle
+    int retEncoding = handleEncodingRequest(request);
+    if (retEncoding)
+    {
+        return RECV_ERROR;
+    }
+    return RECV_SUCCESS;
 }
 
 int decompressBody(HTTPRequest *request, enum http_encoding encoding)
 {
-    if (!request->body || request->contentLength <= 0)
+    if (request->contentLength <= 0)
     {
         return 0;
     }
@@ -150,57 +160,29 @@ int decompressBody(HTTPRequest *request, enum http_encoding encoding)
     switch (encoding)
     {
     case GZIP:
-        ret = decode_gzip(request->body, request->contentLength, &newPtr, &request->contentLength);
+        ret = decode_gzip(request->bodyBuffer.ptr, request->contentLength, &newPtr, &request->contentLength);
         if (ret)
         {
             return ret;
         }
-        request->body = newPtr;
         break;
     case DEFLATE:
-        ret = decode_zlib(request->body, request->contentLength, &newPtr, &request->contentLength);
+        ret = decode_zlib(request->bodyBuffer.ptr, request->contentLength, &newPtr, &request->contentLength);
         if (ret)
         {
             return ret;
         }
-        request->body = newPtr;
         break;
     default:
+        newPtr = request->bodyBuffer.ptr;
         break;
     }
+
+    resetGrowingBuffer(&request->bodyBuffer);
+    appendGrowingBuffer(&request->bodyBuffer, newPtr, request->contentLength);
     return ret;
 }
 
-
-int scanNextRequest(HTTPRequest *request, bool *keepAlive, int *status)
-{
-
-    // parse the first line
-    int result = scanFirstLine(request);
-    if (result)
-    {
-        *status = HTTP_BAD_REQUEST;
-        printf("Error scanning first line!");
-        goto error;
-    }
-
-    stringToPath(&request->uriPath, request->uri);
-
-    result = scanHeaders(request);
-    if (result)
-    {
-        *status = HTTP_BAD_REQUEST;
-        goto error;
-    }
-
-success:
-    char *connect = getHeader(request, CONNECTION_HEADER_NAME);
-    *keepAlive = (connect && !strcmp(connect, "keep-alive"));
-    *status = HTTP_OK;
-    return 0;
-error:
-    return -1;
-}
 
 int prepareHTTPResponseStatusLine(HTTPResponse *response, GrowingBuffer *buffer)
 {
@@ -217,9 +199,212 @@ int prepareHTTPResponseStatusLine(HTTPResponse *response, GrowingBuffer *buffer)
     appendGrowingBuffer(buffer, firstline, firstLineLength);
     return 0;
 }
-
-int prepareHTTPResponseMetadata(HTTPResponse *response)
+int chooseResponseContentEncoding(HTTPRequest *request, HTTPResponse *response)
 {
+    CC_Deque *acceptEncodings = getHeaderValues(request, ACCEPT_ENCODING_HEADER_NAME);
+    if (acceptEncodings != NULL)
+    {
+        CC_PQueue *encodingPqueue = decodeAcceptEncodings(acceptEncodings);
+        if (!encodingPqueue)
+        {
+            return -1;
+        }
+        int result = decideContentEncoding(encodingPqueue, &response->contentEncoding);
+        if (response->contentEncoding == UNKNOWN_ENCODING)
+        {
+            response->statusCode = HTTP_NOT_ACCEPTED;
+            response->contentType = "text/html";
+            response->contentEncoding = IDENTITY_ENCODING;
+            return -1;
+        }
+    }
+    else
+    {
+        response->contentEncoding = IDENTITY_ENCODING;
+    }
+    return 0;
+}
+int chooseRequestTransferCoding(HTTPRequest *request)
+{
+    char *transferCodingStr = getHeader(request, TRANSFER_CODING_HEADER_NAME);
+    if (!transferCodingStr)
+    {
+        return 0;
+    }
+    request->transferEncoding = HTTP_ENCODING(transferCodingStr);
+    if (request->transferEncoding == UNKNOWN_ENCODING)
+    {
+        return -1;
+    }
+    return 0;
+}
+
+
+int prepareHTTPRequestMetadata(HTTPRequest *request)
+{
+    char *contentLengthS = getHeader(request, CONTENT_LENGTH_HEADER_NAME);
+    char *contentEncodingS = getHeader(request, CONTENT_ENCODING_HEADER_NAME);
+
+    if (!contentEncodingS)
+    {
+        request->contentEncoding = IDENTITY_ENCODING;
+    }
+    else
+    {
+        request->contentEncoding = HTTP_ENCODING(contentEncodingS);
+        if (request->contentEncoding == UNKNOWN_ENCODING)
+        {
+            return -1;
+        }
+    }
+
+    int ret = 0;
+    if (contentLengthS)
+    {
+        const int base = 10;
+        request->contentLength = (int)strtol(contentLengthS, NULL, base);
+    }
+    else
+    {
+        request->contentLength = 0;
+    }
+    char *cookieStr = getHeader(request, COOKIE_CLIENT_HEADER_NAME);
+    if (cookieStr && (ret = parseCookies(cookieStr, request)))
+    {
+        return -2;
+    }
+
+    char *contentType = getHeader(request, CONTENT_TYPE_HEADER_NAME);
+    if (contentType && (ret = decodeRequestContentMimeType(contentType, &request->contentType)))
+    {
+        return -3;
+    }
+
+    if ((ret = chooseRequestTransferCoding(request)))
+    {
+        return -4;
+    }
+
+
+    return 0;
+}
+
+
+enum http_instream_status handleTransferCodingRequest(HTTPRequest *request)
+{
+    // handle transfer codings, such as chunked, gzip or compress etc... what ever is supported
+
+    char *newBodyPtr = NULL;
+
+    enum http_instream_status ret = RECV_SUCCESS;
+    switch (request->transferEncoding)
+    {
+    case CHUNKED:
+        return readBodyChunked(request);
+    case IDENTITY_ENCODING:
+        ret = consumeBody(request->inputStream, &newBodyPtr, request->contentLength);
+        if (ret == RECV_SUCCESS)
+        {
+            appendGrowingBuffer(&request->bodyBuffer, newBodyPtr, request->contentLength);
+        }
+        return ret;
+    case GZIP:
+    case DEFLATE:
+        ret = consumeBody(request->inputStream, &newBodyPtr, request->contentLength);
+        if (ret != RECV_SUCCESS)
+        {
+            return ret;
+        }
+        appendGrowingBuffer(&request->bodyBuffer, newBodyPtr, request->contentLength);
+        int retdecomp = decompressBody(request, request->transferEncoding);
+        if (retdecomp)
+        {
+            ret = DECOMPRESS_ERROR;
+        }
+        return ret;
+    default:
+        // unknown
+        return RECV_ERROR;
+    }
+}
+
+
+// it is assumed that the body has been hanlded by the transfer encoding already
+int handleEncodingRequest(HTTPRequest *request)
+{
+
+    // handle content encoding of entire body
+    if (request->contentLength <= 0)
+    {
+        return 0;
+    }
+    switch (request->contentEncoding)
+    {
+    case IDENTITY_ENCODING:
+        return 0;
+    case GZIP:
+    case DEFLATE:
+        return decompressBody(request, request->contentEncoding);
+    default:
+        // unknown
+        return -1;
+    }
+
+
+    return 0;
+}
+
+
+int chooseResponseTransferCoding(HTTPRequest *request, HTTPResponse *response)
+{
+    CC_Deque *acceptTE = getHeaderValues(request, TRANSFER_ENCODING_CLIENT_HEADER_NAME);
+    if (acceptTE != NULL)
+    {
+        CC_PQueue *encodingPqueue = decodeAcceptEncodings(acceptTE);
+        if (!encodingPqueue)
+        {
+            return -1;
+        }
+        if (decideTransferEncoding(encodingPqueue, &response->transferEncoding))
+        {
+            response->statusCode = HTTP_NOT_ACCEPTED;
+            response->contentType = "text/html";
+            response->contentEncoding = IDENTITY_ENCODING;
+            response->transferEncoding = IDENTITY_ENCODING;
+            return -1;
+        }
+    }
+    return 0;
+}
+
+
+int prepareHTTPResponse(HTTPResponse *response)
+{
+    int ret = prepareHTTPResponseStatusLine(response, &response->stream->outBuffer);
+    if (ret)
+    {
+        return ret;
+    }
+
+    ret  =  chooseResponseContentEncoding(response->request, response);
+    if (ret)
+    {
+        response->statusCode = HTTP_BAD_REQUEST;
+        return ret;
+    }
+    ret = chooseResponseTransferCoding(response->request, response);
+    if (ret)
+    {
+        response->statusCode = HTTP_BAD_REQUEST;
+        return ret;
+    }
+
+    ret = prepareResponseBody(response);
+    if (ret)
+    {
+        return ret;
+    }
+
     char contentLengthS[METHOD_MAX_SIZE];
     sprintf(contentLengthS, "%zu", response->contentLength);
     if (response->transferEncoding != CHUNKED)
@@ -246,7 +431,7 @@ int prepareHTTPResponseMetadata(HTTPResponse *response)
     return 0;
 }
 
-int compressReponseBody(HTTPResponse *response, enum http_encoding encoding)
+int compressResponseBody(HTTPResponse *response, enum http_encoding encoding)
 {
     if (!response->body || response->contentLength <= 0)
     {
@@ -258,10 +443,10 @@ int compressReponseBody(HTTPResponse *response, enum http_encoding encoding)
     switch (encoding)
     {
     case GZIP:
-        ret = encode_gzip(response->body, response->contentLength, &newBodyPtr, &newSize);
+        ret = encode_gzip(response->body, (int)response->contentLength, &newBodyPtr, &newSize);
         break;
     case DEFLATE:
-        ret = encode_zlib(response->body, response->contentLength, &newBodyPtr, &newSize);
+        ret = encode_zlib(response->body, (int)response->contentLength, &newBodyPtr, &newSize);
         break;
     default:
         return 0;
@@ -276,56 +461,43 @@ int compressReponseBody(HTTPResponse *response, enum http_encoding encoding)
 
 int prepareResponseBody(HTTPResponse *response)
 {
-    return compressReponseBody(response, response->contentEncoding);;
+    return compressResponseBody(response, response->contentEncoding);
 }
 
-int sendResponse(HTTPResponse *response, int connfd)
+enum http_outstream_status sendResponse(HTTPResponse *response)
 {
-    GrowingBuffer outBuffer;
+    int connfd = response->stream->connfd;
 
-    initGrowingBuffer(&outBuffer, INIT_BUFFER_SIZE);
+    enum http_outstream_status ret = SEND_SUCCESS;
+    ret = prepareHTTPResponse(response);
 
-    int ret = 0;
-
-    ret = prepareHTTPResponseStatusLine(response, &outBuffer);
     if (ret)
     {
-        return ret;
-    }
-    ret = prepareResponseBody(response);
-    if (ret)
-    {
-        return ret;
-    }
-    ret = prepareHTTPResponseMetadata(response);
-    if (ret)
-    {
-        return ret;
+        return RESPONSE_ENCODING_ERROR;
     }
 
-    ret = encodeHeadersResponse(response, &outBuffer);
+    ret = encodeHeadersResponse(response, &response->stream->outBuffer);
     if (ret)
     {
-        return ret;
+        return RESPONSE_ENCODING_ERROR;
     }
-
-
     if (response->transferEncoding == CHUNKED && response->contentLength > 0)
     {
-        ret = sendDataTCP(connfd, outBuffer.ptr, outBuffer.size);
-        if (ret)
-        {
-            return ret;
-        }
-
-        return sendBodyChunks(connfd, response, CHUNKED_CHUNK_SIZE);
+        return sendBodyChunks(response, CHUNKED_CHUNK_SIZE);
     }
-    ret = encodeResponseBody(response, &outBuffer);
-    if (ret){
-        return ret;
+    ret = encodeResponseBody(response, &response->stream->outBuffer);
+    if (ret)
+    {
+        return RESPONSE_ENCODING_ERROR;
     }
 
-    return sendDataTCP(connfd, outBuffer.ptr, outBuffer.size);
+    size_t nSent = 0;
+    enum http_outstream_status status = sendDataTCP(connfd,
+                                                    response->stream->outBuffer.ptr + response->stream->sendoffset,
+                                                    response->stream->outBuffer.size - response->stream->sendoffset,
+                                                    &nSent);
+    response->stream->sendoffset += nSent;
+    return status;
 }
 
 int encodeResponseBody(HTTPResponse *response, GrowingBuffer *buffer)
