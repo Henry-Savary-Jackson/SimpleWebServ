@@ -234,9 +234,11 @@ finish:
     {
         fclose(current_file.stream);
     }
+    resetHandlerThread();
 
     freeHTTPRequest(request);
     freeHTTPResponse(&response);
+
     arena_reset(&arena);
 
     pthread_mutex_unlock(&socket->writeMutex);

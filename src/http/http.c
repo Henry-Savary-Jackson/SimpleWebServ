@@ -125,7 +125,7 @@ enum http_instream_status readLine(HTTPStream *stream, int *lineLength, char **o
 {
     do
     {
-        if (stream->consumedoffset < stream->inBuffer.size){
+        if (stream->readHead < stream->inBuffer.size){
             continue;
         }
         enum http_instream_status recvStat = receiveData(stream);

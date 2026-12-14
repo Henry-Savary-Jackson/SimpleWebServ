@@ -203,6 +203,14 @@ void *fileEventCallBack(void *arg)
         // error
         return NULL;
     }
+    if (args->event->events & EPOLLIN)
+    {
+        read_handler(args->reactor, socket);
+    }
+    if (args->event->events & EPOLLOUT)
+    {
+        write_handler(args->reactor, socket);
+    }
     if (args->event->events & EPOLLHUP)
     {
         pthread_mutex_lock(&socket->writeMutex);
@@ -212,14 +220,6 @@ void *fileEventCallBack(void *arg)
         }
         closeSocket(socket);
         pthread_mutex_unlock(&socket->writeMutex);
-    }
-    else if (args->event->events & EPOLLIN)
-    {
-        read_handler(args->reactor, socket);
-    }
-    else if (args->event->events & EPOLLOUT)
-    {
-        write_handler(args->reactor, socket);
     }
     arena_reset(&arena);
     return NULL;

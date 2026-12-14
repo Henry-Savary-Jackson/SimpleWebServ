@@ -140,8 +140,12 @@ enum http_handler_result findFileFilter(HTTPRequest *request, HTTPResponse *resp
             case EINTR:
                 tryAgain = true;
                 continue;
+            case EISDIR:
+                continue;
             default:
-                break;
+                perror("cannot get handle of file:");
+                makeServerError(response, "Unable to get file handle");
+                return HTTP_ERROR;
             }
         }
         tryAgain = false;
@@ -433,10 +437,12 @@ int handleGETRanged(FILE *openedFile,
         rangeInitial->end = rangeInitial->start + MAX_REQ_SIZE;
     }
     int seek_ret = fseek(openedFile, (long)rangeInitial->start, SEEK_SET);
+    int err = errno;
     size_t offset = ftell(openedFile);
-    assert(offset == rangeInitial->start);
     if (seek_ret)
     {
+
+        perror("File wtf");
         return -2;
     }
 
