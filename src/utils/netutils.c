@@ -4,8 +4,10 @@
 #include "utils.h"
 #include <asm-generic/errno-base.h>
 #include <asm-generic/errno.h>
+#include <assert.h>
 #include <errno.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <sys/socket.h>
 enum  http_outstream_status sendDataTCP(int connfd, char * chunk , size_t size, size_t* nTotalSent){
     *nTotalSent = 0;
@@ -16,8 +18,11 @@ enum  http_outstream_status sendDataTCP(int connfd, char * chunk , size_t size, 
             continue;
         }
         if (nSent < 0){
+            if (errno != EWOULDBLOCK && errno != EAGAIN)
+                perror("error send!");
             return errno == EWOULDBLOCK || errno == EAGAIN ? WAITING_FOR_SEND : SEND_ERROR;
         }
+        assert(nSent >= 0);
         *nTotalSent += (int)nSent;
     }
     return SEND_SUCCESS;

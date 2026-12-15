@@ -187,43 +187,7 @@ void callbackAccept(void *data)
     free(data);
 }
 
-void *fileEventCallBack(void *arg)
-{
-    struct
-    {
-        Reactor *reactor;
-        struct epoll_event *event;
-    } *args = arg;
 
-    int socketfd = args->event->data.fd;
-    HTTPSocket *socket;
-    enum cc_stat ret = cc_hashtable_get(args->reactor->fdToHTTPSocket, &socketfd, (void **)&socket);
-    if (ret != CC_OK)
-    {
-        // error
-        return NULL;
-    }
-    if (args->event->events & EPOLLIN)
-    {
-        read_handler(args->reactor, socket);
-    }
-    if (args->event->events & EPOLLOUT)
-    {
-        write_handler(args->reactor, socket);
-    }
-    if (args->event->events & EPOLLHUP)
-    {
-        pthread_mutex_lock(&socket->writeMutex);
-        while (socket->isWriting)
-        {
-            pthread_cond_wait(&socket->isWritingCondition, &socket->writeMutex);
-        }
-        closeSocket(socket);
-        pthread_mutex_unlock(&socket->writeMutex);
-    }
-    arena_reset(&arena);
-    return NULL;
-}
 
 
 void launch(Server *server)
@@ -240,7 +204,7 @@ void launch(Server *server)
     int epollfd = epoll_create1(0);
 
     struct epoll_event event;
-    event.events = EPOLLIN | EPOLLOUT | EPOLLET;
+    event.events = EPOLLIN | EPOLLET;
     event.data.fd = server->socketfd;
 
     if (epoll_ctl(epollfd, EPOLL_CTL_ADD, server->socketfd, &event) == -1)
@@ -274,6 +238,9 @@ void launch(Server *server)
                 accept_handler(&reactor, server->socketfd);
                 continue;
             }
+            if (events[i].data.fd == server->socketfd){
+                continue;
+            }
 
             pthread_t *thread = glbl_custom_alloc(sizeof(pthread_t));
             struct
@@ -283,7 +250,7 @@ void launch(Server *server)
             } *arg = glbl_custom_alloc(sizeof(reactor) + sizeof(struct epoll_event *));
             arg->event = &events[i];
             arg->reactor = &reactor;
-            pthread_create(thread, NULL, fileEventCallBack, arg);
+            pthread_create(thread, NULL, reactorEventCallback, arg);
         }
     }
 }

@@ -56,3 +56,5 @@ int accept_handler(Reactor* reactor, int serverfd);
 void handleRequestInQueue(void* args);
 
 int closeSocket(HTTPSocket* socket);
+
+void *reactorEventCallback(void *arg);

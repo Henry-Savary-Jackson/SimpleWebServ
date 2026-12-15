@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/epoll.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 
@@ -133,21 +134,21 @@ int write_handler(Reactor *reactor, HTTPSocket *socket)
     {
         pthread_cond_wait(&socket->isWritingCondition, &socket->writeMutex);
     }
-
     size_t offset = socket->stream.sendoffset;
     size_t size = socket->stream.outBuffer.size - offset;
     size_t nSent = 0;
-    status = sendDataTCP(socket->fd, socket->stream.outBuffer.ptr + offset, size, &nSent);
-    socket->stream.sendoffset += nSent;
+    if (size > 0)
+    {
+        status = sendDataTCP(socket->fd, socket->stream.outBuffer.ptr + offset, size, &nSent);
+        socket->stream.sendoffset += nSent;
+    }
+
     socket->isWriting = false;
     pthread_cond_broadcast(&socket->isWritingCondition);
 
     pthread_mutex_unlock(&socket->writeMutex);
-    if (status == SEND_ERROR)
-    {
-        return -1;
-    }
-    return 0;
+
+    return status == SEND_ERROR ? -1 : 0;
 }
 int accept_handler(Reactor *reactor, int serverfd)
 {
@@ -173,7 +174,7 @@ int accept_handler(Reactor *reactor, int serverfd)
     setNonBlocking(connfd);
 
     struct epoll_event event;
-    event.events = EPOLLOUT | EPOLLIN | EPOLLET;
+    event.events = EPOLLOUT | EPOLLIN | EPOLLRDHUP | EPOLLET;
     event.data.fd = connfd;
     if (epoll_ctl(reactor->pollfd, EPOLL_CTL_ADD, connfd, &event))
     {
@@ -191,6 +192,7 @@ int accept_handler(Reactor *reactor, int serverfd)
     return 0;
 }
 
+
 void handleRequestInQueue(void *args)
 {
     HTTPSocket *socket = args;
@@ -202,7 +204,8 @@ void handleRequestInQueue(void *args)
     socket->isWriting = true;
     HTTPResponse response;
     HTTPRequest *request = NULL;
-    // keepalive
+
+    resetHandlerThread(); // reset thread local vars
     if (!socket->keepAlive)
     {
         goto finish;
@@ -219,22 +222,21 @@ void handleRequestInQueue(void *args)
     initHTTPResponse(&response, request);
 
     connection.connfd = socket->fd;
-    resetHandlerThread(); // reset thread local vars
     enum http_handler_result fc_result = passRequestToFilterChain(&server.filterChain, request, &response);
 
-    sendResponse(&response); // send what you can, queue the rest to be written to when socket is available
+    enum http_outstream_status status =
+        sendResponse(&response); // send what you can, queue the rest to be written to when socket is available
 
 finish:
-    if (!socket->keepAlive)
-    {
-        closeSocket(socket);
-    }
     socket->isWriting = false;
     if (current_file.stream)
     {
         fclose(current_file.stream);
     }
-    resetHandlerThread();
+    if (status != WAITING_FOR_SEND && status != SEND_SUCCESS)
+    {
+        int u = 0;
+    }
 
     freeHTTPRequest(request);
     freeHTTPResponse(&response);
@@ -242,6 +244,52 @@ finish:
     arena_reset(&arena);
 
     pthread_mutex_unlock(&socket->writeMutex);
+}
+
+void *reactorEventCallback(void *arg)
+{
+    struct
+    {
+        Reactor *reactor;
+        struct epoll_event *event;
+    } *args = arg;
+
+    int socketfd = args->event->data.fd;
+    HTTPSocket *socket;
+    enum cc_stat ret = cc_hashtable_get(args->reactor->fdToHTTPSocket, &socketfd, (void **)&socket);
+    if (ret != CC_OK)
+    {
+        // error
+        return NULL;
+    }
+
+    pthread_t self = pthread_self();
+    if (args->event->events & EPOLLIN)
+    {
+        printf("%zu READ \n", self);
+        fflush(stdout);
+        read_handler(args->reactor, socket);
+    }
+    if (args->event->events & (EPOLLRDHUP | EPOLLHUP))
+    {
+        printf("PEER RESET: %zu \n", self);
+        fflush(stdout);
+        pthread_mutex_lock(&socket->writeMutex);
+        while (socket->isWriting)
+        {
+            pthread_cond_wait(&socket->isWritingCondition, &socket->writeMutex);
+        }
+        closeSocket(socket);
+        pthread_mutex_unlock(&socket->writeMutex);
+    } else if (args->event->events & EPOLLOUT)
+    {
+        printf("%zu WRITE \n", self);
+        fflush(stdout);
+        write_handler(args->reactor, socket);
+    }
+
+    arena_reset(&arena);
+    return NULL;
 }
 
 int initHTTPSocket(HTTPSocket *socket, int socketfd, Reactor *reactor)
@@ -273,8 +321,12 @@ int initHTTPSocket(HTTPSocket *socket, int socketfd, Reactor *reactor)
 
 int closeSocket(HTTPSocket *socket)
 {
+    struct epoll_event event;
+    event.events = EPOLLIN | EPOLLOUT | EPOLLRDHUP;
+    epoll_ctl(socket->reactor->pollfd, EPOLL_CTL_DEL, socket->fd, &event);
     cc_hashtable_remove(socket->reactor->fdToHTTPSocket, &socket->fd, NULL);
     cc_queue_destroy(socket->requestQueue);
+    shutdown(socket->fd, SHUT_WR); // send fin
     close(socket->fd);
     return 0;
 }
