@@ -7,6 +7,7 @@
 #include "server.h"
 #include "threadpool.h"
 #include "utils.h"
+#include <bits/pthreadtypes.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <stddef.h>
@@ -41,6 +42,7 @@ int sendRequestToWorkerPool(Reactor *reactor, HTTPSocket *socket)
 
     pthread_mutex_unlock(&socket->writeMutex);
 
+    acquireSocket(socket);
     submitTask(&server.pool, handleRequestInQueue, socket);
 
 end:
@@ -181,7 +183,7 @@ int accept_handler(Reactor *reactor, int serverfd)
         perror("adding failed!");
         return -1;
     }
-    HTTPSocket *socket = glbl_custom_alloc(sizeof(HTTPSocket));
+    HTTPSocket *socket = malloc(sizeof(HTTPSocket));
     initHTTPSocket(socket, connfd, reactor);
     enum cc_stat stat = cc_hashtable_add(reactor->fdToHTTPSocket, &socket->fd, socket);
     if (stat != CC_OK)
@@ -244,6 +246,7 @@ finish:
     arena_reset(&arena);
 
     pthread_mutex_unlock(&socket->writeMutex);
+    releaseSocket(socket);
 }
 
 void *reactorEventCallback(void *arg)
@@ -263,6 +266,7 @@ void *reactorEventCallback(void *arg)
         return NULL;
     }
 
+    acquireSocket(socket);
     pthread_t self = pthread_self();
     if (args->event->events & EPOLLIN)
     {
@@ -281,6 +285,7 @@ void *reactorEventCallback(void *arg)
         }
         closeSocket(socket);
         pthread_mutex_unlock(&socket->writeMutex);
+        // releaseSocket(socket);
     } else if (args->event->events & EPOLLOUT)
     {
         printf("%zu WRITE \n", self);
@@ -288,6 +293,7 @@ void *reactorEventCallback(void *arg)
         write_handler(args->reactor, socket);
     }
 
+    releaseSocket(socket);
     arena_reset(&arena);
     return NULL;
 }
@@ -311,6 +317,7 @@ int initHTTPSocket(HTTPSocket *socket, int socketfd, Reactor *reactor)
     conf.mem_alloc = glbl_custom_alloc;
     conf.mem_calloc = glbl_custom_calloc;
     conf.mem_free = glbl_custom_free;
+    atomic_store(&socket->refCount, 0);
     enum cc_stat stat = cc_queue_new_conf(&conf, &socket->requestQueue);
     if (stat != CC_OK)
     {
@@ -327,6 +334,7 @@ int closeSocket(HTTPSocket *socket)
     cc_hashtable_remove(socket->reactor->fdToHTTPSocket, &socket->fd, NULL);
     cc_queue_destroy(socket->requestQueue);
     shutdown(socket->fd, SHUT_WR); // send fin
+    socket->keepAlive = false;
     close(socket->fd);
     return 0;
 }
@@ -348,4 +356,32 @@ int initReactor(Reactor *reactor, Server *server, int epollfd)
         return -1;
     }
     return 0;
+}
+
+
+void acquireSocket(HTTPSocket *socket)
+{
+    atomic_fetch_add((atomic_int *)&socket->refCount, 1);
+}
+
+void releaseSocket( HTTPSocket *socket)
+{
+    // pthread_mutex_t* mut = &socket->writeMutex;
+    // pthread_mutex_lock(mut);
+
+    // // while (socket->isWriting)
+    // // {
+    // //     pthread_cond_wait(&socket->isReadingCondition,mut);
+    // // }
+    // // socket->isWriting = true;
+
+    // int refCount =atomic_fetch_sub((atomic_int *)&socket->refCount, 1);
+    // if (refCount <= 1 && !socket->keepAlive && socket->stream.sendoffset >= socket->stream.outBuffer.size)
+    // {
+    //     free((void*)socket);
+    // }else{
+    //     // socket->isWriting = false;
+    //     // pthread_mutex_unlock(mut);
+
+    // }
 }

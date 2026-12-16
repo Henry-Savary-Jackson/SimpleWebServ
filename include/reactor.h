@@ -44,6 +44,9 @@ typedef struct
 
     Reactor* reactor;
 
+    atomic_int refCount;
+
+
 } HTTPSocket;
 
 int initReactor(Reactor* reactor, Server* server, int epollfd);
@@ -58,3 +61,6 @@ void handleRequestInQueue(void* args);
 int closeSocket(HTTPSocket* socket);
 
 void *reactorEventCallback(void *arg);
+
+void acquireSocket( HTTPSocket*socket);
+void releaseSocket( HTTPSocket*socket);
