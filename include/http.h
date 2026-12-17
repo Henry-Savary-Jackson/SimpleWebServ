@@ -177,6 +177,7 @@ typedef struct
 } HTTPStream;
 
 void initHTTPStream(HTTPStream *stream, int connfd);
+void freeHTTPStream(HTTPStream *stream);
 enum http_instream_status consumeUntilLineFeed(HTTPStream *stream);
 enum http_instream_status readLine(HTTPStream *stream, int *lineLength, char **output);
 enum http_instream_status consumeBody(HTTPStream *stream, char **out, int contentLength);
@@ -213,6 +214,7 @@ typedef struct
     enum http_encoding transferEncoding; // done hop by hop
     MediaType contentType;
     HTTPStream *inputStream;
+    Allocator* allocator;
 } HTTPRequest;
 
 typedef struct
@@ -231,32 +233,32 @@ typedef struct
     bool containsBody;
     MediaType mediaType;
     HTTPStream* stream;
+    Allocator* allocator;
 } HTTPResponse;
 
-int initHTTPRequest(HTTPRequest *request, HTTPStream* stream);
-int initHTTPResponse(HTTPResponse *response, HTTPRequest* request);
+int initHTTPRequest(HTTPRequest *request, HTTPStream* stream, Allocator* allocator);
+int initHTTPResponse(HTTPResponse *response, HTTPRequest* request, Allocator* allocator);
 void freeHTTPRequest(HTTPRequest *request);
 void freeHTTPResponse(HTTPResponse *response);
 
 
-void configureHTTPDict(CC_HashTableConf *conf);
-void configureHTTPDictGlobal(CC_HashTableConf *conf);
+void configureHTTPDict(CC_HashTableConf *conf, Allocator* alloc);
 void setRequest(HTTPResponse *resp, HTTPRequest *resq);
 char *getValueDict(CC_HashTable *dict, char *key);
 CC_Deque *getValuesDict(CC_HashTable *dict, char *key);
-void putKVDict(CC_HashTable *dict, char *key, char *value);
-void addKVDict(CC_HashTable *dict, char *key, char *value);
+void putKVDict(CC_HashTable *dict, char *key, char *value, Allocator* allocator);
+void addKVDict(CC_HashTable *dict, char *key, char *value, Allocator* allocator);
 
-#define setHeader(r, k, v) putKVDict((r)->headers, k, v)
-#define addHeader(r, k, v) addKVDict((r)->headers, k, v)
-#define getHeader(r, k) getValueDict((r)->headers, k)
+#define setHeader(r, k, v) putKVDict((r)->headers, k, v, (r)->allocator)
+#define addHeader(r, k, v) addKVDict((r)->headers, k, v, (r)->allocator)
+#define getHeader(r, k) getValueDict((r)->headers, k )
 #define getHeaderValues(r, k) getValuesDict((r)->headers, k)
 
-#define setQueryParam(r, k, v) addKVDict((r)->urlParams, k, v)
+#define setQueryParam(r, k, v) addKVDict((r)->urlParams, k, v,(r)->allocator)
 #define getQueryParam(r, k) getValueDict((r)->urlParams, k)
 #define getQueryParamValues(r, k) getValuesDict((r)->urlParams, k)
 
-#define setCookieRequest(r, k, v) addKVDict((r)->cookies, k, v)
+#define setCookieRequest(r, k, v) addKVDict((r)->cookies, k, v,(r)->allocator)
 #define getCookieRequest(r, k) getValueDict((r)->cookies, k)
 #define getCookieValuesRequest(r, k) getValuesDict((r)->cookies, k)
 

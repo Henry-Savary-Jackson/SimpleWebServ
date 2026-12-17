@@ -125,7 +125,8 @@ enum http_instream_status readLine(HTTPStream *stream, int *lineLength, char **o
 {
     do
     {
-        if (stream->readHead < stream->inBuffer.size){
+        if (stream->readHead < stream->inBuffer.size)
+        {
             continue;
         }
         enum http_instream_status recvStat = receiveData(stream);
@@ -183,12 +184,19 @@ enum http_instream_status receiveData(HTTPStream *stream)
             return WAITING_FOR_DATA;
             // cant do in swithc due to duplicate values on my system but potentiall different on others
         }
+        if (nWritten == 0)
+        {
+            printf("Orderly shutdown:%d", stream->connfd);
+            fflush(stdout);
+            return RECV_ERROR;
+        }
         switch (errno)
         {
         case EINTR:
             continue;
         default:
-            // some other exception aside fron intterupt from signal handling
+            // some other except aside fron intterupt from signal handling
+            perror("recv error");
             return RECV_ERROR;
         }
     }
@@ -198,42 +206,32 @@ enum http_instream_status receiveData(HTTPStream *stream)
     return RECV_SUCCESS;
 }
 
-void configureHTTPDict(CC_HashTableConf *conf)
+void configureHTTPDict(CC_HashTableConf *conf, Allocator *alloc)
 {
     cc_hashtable_conf_init(conf);
     conf->key_length = KEY_LENGTH_VARIABLE;
     conf->hash = STRING_HASH;
     conf->key_compare = CC_CMP_STRING;
-    conf->mem_alloc = custom_alloc;
-    conf->mem_calloc = custom_calloc;
-    conf->mem_free = custom_free;
-}
-void configureHTTPDictGlobal(CC_HashTableConf *conf)
-{
-    cc_hashtable_conf_init(conf);
-    conf->key_length = KEY_LENGTH_VARIABLE;
-    conf->hash = STRING_HASH;
-    conf->key_compare = CC_CMP_STRING;
-    conf->mem_alloc = glbl_custom_alloc;
-    conf->mem_calloc = glbl_custom_calloc;
-    conf->mem_free = glbl_custom_free;
+    conf->mem_alloc = alloc->custom_alloc;
+    conf->mem_calloc = alloc->custom_calloc;
+    conf->mem_free = alloc->custom_free;
 }
 
-
-int initHTTPRequest(HTTPRequest *request, HTTPStream *stream)
+int initHTTPRequest(HTTPRequest *request, HTTPStream *stream, Allocator *allocator)
 {
     request->method = GET;
     request->uri = NULL;
     request->version = NULL;
     request->contentLength = 0;
-    initGrowingBuffer(&request->bodyBuffer, 128);
+    request->allocator = allocator;
+    initGrowingBufferAlloc(&request->bodyBuffer, 1024, allocator);
     request->transferEncoding = IDENTITY_ENCODING;
     request->contentEncoding = IDENTITY_ENCODING;
     request->inputStream = stream;
-    initPath(&request->uriPath);
+    initPath(&request->uriPath, allocator);
 
     CC_HashTableConf htConf;
-    configureHTTPDict(&htConf);
+    configureHTTPDict(&htConf, allocator);
 
     enum cc_stat result = cc_hashtable_new_conf(&htConf, &request->headers);
     if (result != CC_OK)
@@ -256,12 +254,18 @@ int initHTTPRequest(HTTPRequest *request, HTTPStream *stream)
 
 void freeHTTPRequest(HTTPRequest *request)
 {
-    // cc_dynamic_pool_destroy(request->pool);
+    freeGrowingBuffer(&request->bodyBuffer);
+    cc_hashtable_destroy_cb(request->cookies, request->allocator->custom_free);
+    cc_hashtable_destroy_cb(request->urlParams, request->allocator->custom_free);
+    cc_hashtable_destroy_cb(request->headers, request->allocator->custom_free);
+    freePath(&request->uriPath);
+    free(request);
 }
 
-int initHTTPResponse(HTTPResponse *response, HTTPRequest *request)
+int initHTTPResponse(HTTPResponse *response, HTTPRequest *request, Allocator *allocator)
 {
     response->contentLength = 0;
+    response->allocator = allocator;
     response->statusCode = HTTP_OK;
     response->body = NULL;
     response->headers = NULL;
@@ -275,7 +279,7 @@ int initHTTPResponse(HTTPResponse *response, HTTPRequest *request)
     response->sentIndex = 0;
 
     CC_HashTableConf htConf;
-    configureHTTPDict(&htConf);
+    configureHTTPDict(&htConf, allocator);
 
     enum cc_stat result = cc_hashtable_new_conf(&htConf, &response->headers);
     if (result != CC_OK)
@@ -296,7 +300,7 @@ void setResponseBody(HTTPResponse *response, char *buffer, size_t contentLength)
     response->contentLength = contentLength;
 
 
-    response->body = custom_alloc(response->contentLength);
+    response->body = response->allocator->custom_alloc(response->contentLength);
     memcpy(response->body, buffer, contentLength);
 
     // char contentLengthS[32];
@@ -307,7 +311,12 @@ void setResponseBody(HTTPResponse *response, char *buffer, size_t contentLength)
 
 void freeHTTPResponse(HTTPResponse *response)
 {
-    // cc_dynamic_pool_destroy(response->pool);
+    if (response->body)
+    {
+        custom_free(response->body);
+    }
+    cc_hashtable_destroy(response->cookies);
+    cc_hashtable_destroy(response->headers);
 }
 void setRequest(HTTPResponse *resp, HTTPRequest *resq)
 {
@@ -362,17 +371,17 @@ CC_Deque *getValuesDict(CC_HashTable *dict, char *key)
     return deque;
 }
 
-void initKVValues(CC_Deque **values)
+void initKVValues(CC_Deque **values, Allocator *allocator)
 {
     CC_DequeConf conf;
     cc_deque_conf_init(&conf);
-    conf.mem_alloc = custom_alloc;
-    conf.mem_calloc = custom_calloc;
-    conf.mem_free = custom_free;
+    conf.mem_alloc = allocator->custom_alloc;
+    conf.mem_calloc = allocator->custom_calloc;
+    conf.mem_free = allocator->custom_free;
     cc_deque_new_conf(&conf, values);
 }
 
-void putKVDict(CC_HashTable *dict, char *key, char *value)
+void putKVDict(CC_HashTable *dict, char *key, char *value, Allocator *allocator)
 {
 
     CC_Deque *valueQueue = getValuesDict(dict, key);
@@ -380,22 +389,22 @@ void putKVDict(CC_HashTable *dict, char *key, char *value)
     {
         cc_deque_destroy(valueQueue);
     }
-    initKVValues(&valueQueue);
-    key = custom_strdup(key);
+    initKVValues(&valueQueue, allocator);
+    key = allocator->custom_strdup(key);
     cc_hashtable_add(dict, key, valueQueue);
-    cc_deque_add_last(valueQueue, custom_strdup(value));
+    cc_deque_add_last(valueQueue, allocator->custom_strdup(value));
 }
 
-void addKVDict(CC_HashTable *dict, char *key, char *value)
+void addKVDict(CC_HashTable *dict, char *key, char *value, Allocator *allocator)
 {
     CC_Deque *valueQueue = getValuesDict(dict, key);
     if (valueQueue == NULL)
     {
-        initKVValues(&valueQueue);
-        key = custom_strdup(key);
+        initKVValues(&valueQueue, allocator);
+        key = allocator->custom_strdup(key);
         cc_hashtable_add(dict, key, valueQueue);
     }
-    cc_deque_add_last(valueQueue, custom_strdup(value));
+    cc_deque_add_last(valueQueue, allocator->custom_strdup(value));
 }
 
 
@@ -408,4 +417,10 @@ int makeSuccessEmpty(HTTPResponse *response)
     response->body = NULL;
     response->contentType = "text/plain";
     return 0;
+}
+
+void freeHTTPStream(HTTPStream *stream)
+{
+    freeGrowingBuffer(&stream->inBuffer);
+    freeGrowingBuffer(&stream->outBuffer);
 }

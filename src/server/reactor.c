@@ -57,8 +57,8 @@ enum http_instream_status scanNextRequest(Reactor *reactor, HTTPSocket *socket)
     switch (socket->state)
     {
     case NO_DATA:
-        socket->currentRequest = glbl_custom_alloc(sizeof(HTTPRequest));
-        initHTTPRequest(socket->currentRequest, &socket->stream);
+        socket->currentRequest = defaultAlloc.custom_alloc(sizeof(HTTPRequest));
+        initHTTPRequest(socket->currentRequest, &socket->stream, &defaultAlloc);
         socket->state = FIRST_LINE;
     case FIRST_LINE:
         status = scanFirstLine(socket->currentRequest);
@@ -85,6 +85,8 @@ enum http_instream_status scanNextRequest(Reactor *reactor, HTTPSocket *socket)
         {
             break;
         }
+        printf("%s %d \n", socket->currentRequest->uri, socket->fd);
+        fflush(stdout);
         int retDispatch = sendRequestToWorkerPool(reactor, socket);
         if (retDispatch)
         {
@@ -115,6 +117,13 @@ int read_handler(Reactor *reactor, HTTPSocket *socket)
     while (status != WAITING_FOR_DATA && status != RECV_ERROR)
     {
         status = scanNextRequest(reactor, socket);
+        if (status == RECV_ERROR){
+            printf("RECV ERROR %d\n", socket->fd);
+            fflush(stdout);
+        }
+    }
+    if (status == RECV_ERROR){
+        int i = 0;
     }
 
     pthread_mutex_unlock(&socket->readMutex);
@@ -221,7 +230,7 @@ void handleRequestInQueue(void *args)
 
     char *connect = getHeader(request, CONNECTION_HEADER_NAME);
     socket->keepAlive = (bool)(connect && !strcmp(connect, "keep-alive"));
-    initHTTPResponse(&response, request);
+    initHTTPResponse(&response, request, &localAlloc);
 
     connection.connfd = socket->fd;
     enum http_handler_result fc_result = passRequestToFilterChain(&server.filterChain, request, &response);
@@ -240,7 +249,10 @@ finish:
         int u = 0;
     }
 
-    freeHTTPRequest(request);
+    if (request){
+
+        freeHTTPRequest(request);
+    }
     freeHTTPResponse(&response);
 
     arena_reset(&arena);
@@ -270,13 +282,13 @@ void *reactorEventCallback(void *arg)
     pthread_t self = pthread_self();
     if (args->event->events & EPOLLIN)
     {
-        printf("%zu READ \n", self);
-        fflush(stdout);
+        // printf("%zu READ \n", self);
+        // fflush(stdout);
         read_handler(args->reactor, socket);
     }
-    if (args->event->events & (EPOLLRDHUP | EPOLLHUP))
+    if (args->event->events & (EPOLLRDHUP))
     {
-        printf("PEER RESET: %zu \n", self);
+        printf("PEER RESET: %d \n", socket->fd);
         fflush(stdout);
         pthread_mutex_lock(&socket->writeMutex);
         while (socket->isWriting)
@@ -288,8 +300,8 @@ void *reactorEventCallback(void *arg)
         // releaseSocket(socket);
     } else if (args->event->events & EPOLLOUT)
     {
-        printf("%zu WRITE \n", self);
-        fflush(stdout);
+        // printf("%zu WRITE \n", self);
+        // fflush(stdout);
         write_handler(args->reactor, socket);
     }
 

@@ -10,6 +10,7 @@
 #include <asm-generic/errno-base.h>
 #include <assert.h>
 #include <complex.h>
+#include <curl/curl.h>
 #include <errno.h>
 #include <linux/limits.h>
 #include <parser.h>
@@ -20,7 +21,6 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-#define MAX_BUFFER_SIZE 4096
 #define BUFFER_INCREMENTS 4096
 #define INIT_BUFFER_SIZE 16
 #define METHOD_MAX_SIZE 16
@@ -51,6 +51,8 @@ int handleQueryParam(char *inStr, void *args)
     }
     // add the dictionary
     setQueryParam(request, key_decoded, value_decoded);
+    curl_free(key_decoded);
+    curl_free(value_decoded);
     return 0;
 }
 
@@ -83,7 +85,7 @@ enum http_instream_status scanFirstLine(HTTPRequest *request)
 
     if (count != 3)
     {
-        return -1;
+        return RECV_ERROR;
     }
     count = sscanf(location, "%[^?]?%s", uri, queryParams);
     if (count >= 2)
@@ -92,16 +94,18 @@ enum http_instream_status scanFirstLine(HTTPRequest *request)
         int result = parseQueryParameters(queryParams, request);
         if (result)
         {
-            return -1;
+            return RECV_ERROR;
         }
     }
     request->method = HTTP_METHOD(method);
 
-    request->uri = url_decode(uri, strlen(uri));
+    char * decoded_uri = url_decode(uri, strlen(uri));
+    request->uri = request->allocator->custom_strdup(decoded_uri);
+    curl_free(decoded_uri);
 
-    request->version = custom_strdup(version);
+    request->version = request->allocator->custom_strdup(version);
 
-    stringToPath(&request->uriPath, request->uri);
+    stringToPath(&request->uriPath, request->uri, request->allocator);
     return RECV_SUCCESS;
 }
 

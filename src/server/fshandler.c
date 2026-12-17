@@ -420,7 +420,7 @@ int handleGETRanged(FILE *openedFile,
 {
     int ret = 0;
     CC_Array *listRanges;
-    initCCArr(&listRanges);
+    initCCArr(&listRanges, &localAlloc);
 
 
     ret = decodeRanges(rangeStr, file_stat, listRanges);
@@ -586,8 +586,8 @@ Route getFSHandlerRoute(FileSystemHandler *fsHandler)
 void initFileSystemHandler(FileSystemHandler *fsHandler, char *pathPrefix, char *webroot)
 {
 
-    stringToPath(&fsHandler->pathPrefix, pathPrefix);
-    stringToPath(&fsHandler->webroot, webroot);
+    stringToPath(&fsHandler->pathPrefix, pathPrefix, &globalAlloc);
+    stringToPath(&fsHandler->webroot, webroot, &globalAlloc);
     fsHandler->acceptedEncodings = NULL;
 }
 

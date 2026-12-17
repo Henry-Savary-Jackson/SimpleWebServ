@@ -58,7 +58,7 @@ void custom_free(void *ptr)
 {
     arena_trim(&arena);
 }
-char *custom_strdup(char *str)
+char *custom_strdup(const char *str)
 {
     return arena_strdup(&arena, str);
 }
@@ -78,10 +78,17 @@ void glbl_custom_free(void *ptr)
 {
     arena_trim(&glblArena);
 }
-char *glbl_custom_strdup(char *str)
+char *glbl_custom_strdup(const char *str)
 {
     return arena_strdup(&glblArena, str);
 }
+
+
+Allocator globalAlloc = {glbl_custom_alloc,glbl_custom_calloc, glbl_custom_free, glbl_custom_strdup };
+Allocator  localAlloc = {custom_alloc, custom_calloc, custom_free, custom_strdup};
+Allocator  defaultAlloc = {malloc, calloc, free, strdup};
+
+
 
 void initServer(Server *server, char *host, char *name, char *webroot, int maxWorkers)
 {
@@ -100,7 +107,7 @@ void initServer(Server *server, char *host, char *name, char *webroot, int maxWo
     initRouter(&server->router);
 
     CC_HashTableConf conf;
-    configureHTTPDictGlobal(&conf);
+    configureHTTPDict(&conf, &globalAlloc);
     cc_hashtable_new_conf(&conf, &sessionIDToCSRF);
 
     initServerFilterChain(server);
@@ -242,7 +249,7 @@ void launch(Server *server)
                 continue;
             }
 
-            pthread_t *thread = glbl_custom_alloc(sizeof(pthread_t));
+            pthread_t *thread = glbl_custom_alloc(sizeof(pthread_t)); // TODO avoid memory accumulation (minor)
             struct
             {
                 Reactor *reactor;

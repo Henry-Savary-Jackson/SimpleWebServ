@@ -127,7 +127,7 @@ int decode_zstream(z_streamp strm, char **output, int *outSize)
 {
     const int INFLATE_CHUNK_SIZE = 2048;
     GrowingBuffer outGrowingBuffer;
-    initGrowingBuffer(&outGrowingBuffer, INFLATE_CHUNK_SIZE);
+    initGrowingBufferAlloc(&outGrowingBuffer, INFLATE_CHUNK_SIZE, &localAlloc);
     int n_written = 0;
     while ((n_written = inflateChunk(strm, INFLATE_CHUNK_SIZE, outGrowingBuffer.ptr + outGrowingBuffer.size)) > 0)
     {

@@ -7,20 +7,21 @@
 #include <linux/limits.h>
 #include <string.h>
 
-void initPath(Path *path)
+void initPath(Path *path, Allocator* allocator)
 {
     path->isRoot = false;
+    path->allocator = allocator;
     CC_DequeConf conf;
     cc_deque_conf_init(&conf);
-    conf.mem_alloc = custom_alloc;
-    conf.mem_calloc = custom_calloc;
-    conf.mem_free = custom_free;
+    conf.mem_alloc = allocator->custom_alloc;
+    conf.mem_calloc = allocator->custom_calloc;
+    conf.mem_free = allocator->custom_free;
     cc_deque_new_conf(&conf, &path->directories);
 }
 
-void stringToPath(Path *path, char *strPath)
+void stringToPath(Path *path, char *strPath, Allocator* allocator)
 {
-    initPath(path);
+    initPath(path, allocator);
     char currentDir[PATH_MAX];
     int strIndex = 0;
     int dirWriteIndex = 0;
@@ -37,7 +38,7 @@ void stringToPath(Path *path, char *strPath)
         if (c == PATH_SEP || c == 0) // end of string or a path separator, append current to queue
         {
             currentDir[dirWriteIndex] = 0;
-            cc_deque_add_last(path->directories, custom_strdup(currentDir));
+            cc_deque_add_last(path->directories, allocator->custom_strdup(currentDir));
             dirWriteIndex = 0;
 
             if (strIndex + 1 >= strLen)
@@ -51,9 +52,9 @@ void stringToPath(Path *path, char *strPath)
         dirWriteIndex++;
     }
 }
-void commonRoot(Path *output, Path *path1, Path *path2)
+void commonRoot(Path *output, Path *path1, Path *path2, Allocator* allocator)
 {
-    initPath(output);
+    initPath(output, allocator);
     output->isRoot = path1->isRoot || path2->isRoot;
 
     CC_DequeZipIter zipIter;
@@ -68,7 +69,7 @@ void commonRoot(Path *output, Path *path1, Path *path2)
         {
             break;
         }
-        cc_deque_add_last(output->directories, currentStr1);
+        cc_deque_add_last(output->directories, allocator->custom_strdup(currentStr1));
     }
 }
 void concatenatePath(Path *prefix, Path *rest)
@@ -80,7 +81,7 @@ void concatenatePath(Path *prefix, Path *rest)
     void *current;
     while (cc_deque_iter_next(&iter, &current) != CC_ITER_END)
     {
-        cc_deque_add_first(rest->directories, current);
+        cc_deque_add_first(rest->directories, rest->allocator->custom_strdup(current));
     }
 }
 
@@ -120,7 +121,7 @@ void sanitizePath(Path* path){
 
 void addToPath(Path *path, char *dirname)
 {
-    cc_deque_add_last(path->directories, custom_strdup(dirname));
+    cc_deque_add_last(path->directories, path->allocator->custom_strdup(dirname));
 }
 
 void popFromPath(Path *path)
@@ -163,7 +164,7 @@ int prefixMatchPaths(Path *prefix, Path *path)
     }
 
     Path common;
-    commonRoot(&common, prefix, path);
+    commonRoot(&common, prefix, path, path->allocator);
     int commonSize = (int)cc_deque_size(common.directories);
 
     if ( commonSize== 0){
@@ -172,4 +173,8 @@ int prefixMatchPaths(Path *prefix, Path *path)
     }
 
     return commonSize;
+}
+
+void freePath(Path* path){
+    cc_deque_destroy_cb(path->directories, path->allocator->custom_free);
 }

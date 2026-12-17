@@ -25,8 +25,5 @@ char * url_decode(char * data, size_t size){
     if (!output){
         return NULL;
     }// TODO add zero
-    char * local_output = custom_strdup(output);
-    curl_free(output);
-    return local_output;
-
+    return output;
 }
