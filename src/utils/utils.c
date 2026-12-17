@@ -3,6 +3,7 @@
 #include "memory/cc_dynamic_pool.h"
 #include "server.h"
 #include <ctype.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -27,9 +28,13 @@ void initAllocatorGlobalArena(Allocator* allocator ){
 }
 
 void initGrowingBuffer(GrowingBuffer *buffer, int capacity){
+    initGrowingBufferAlloc(buffer, capacity , &defaultAlloc);
+}
+
+void initGrowingBufferAlloc(GrowingBuffer *buffer, int capacity, Allocator* allocator){
     buffer->capacity = capacity;
     buffer->size = 0;
-    buffer->allocator = &defaultAlloc;
+    buffer->allocator = allocator;
     buffer->ptr = buffer->allocator->custom_alloc(capacity);
 }
 void appendGrowingBuffer(GrowingBuffer *buffer, char *src, size_t size)
@@ -47,13 +52,14 @@ void increaseCapacityGrowingBuffer(GrowingBuffer *buffer, int amount)
     int newSize = amount + buffer->size;
     if (buffer->capacity <= newSize)
     {
+        size_t oldCapacity = buffer->capacity;
         do
         {
             buffer->capacity <<= 1;
         } while (buffer->capacity <= newSize);
 
         char *new_ptr = buffer->allocator->custom_alloc(buffer->capacity);
-        memcpy(new_ptr, buffer->ptr, buffer->size);
+        memcpy(new_ptr, buffer->ptr, oldCapacity);
         buffer->allocator->custom_free(buffer->ptr);
         buffer->ptr = new_ptr;
     }

@@ -39,30 +39,31 @@ typedef struct
     int length;
 } String;
 
-typedef struct
-{
-    bool isRoot;
-    CC_Deque *directories;
-} Path;
 
 typedef struct
 {
     void *(*custom_alloc)(size_t size);
     void *(*custom_calloc)(size_t blocks, size_t size);
     void (*custom_free)(void *ptr);
-    char * (*custom_strdup)(const char * ptr);
+    char *(*custom_strdup)(const char *ptr);
 } Allocator;
+extern Allocator globalAlloc;
+extern Allocator localAlloc;
+extern Allocator defaultAlloc;
+typedef struct
+{
+    bool isRoot;
+    CC_Deque *directories;
+    Allocator *allocator;
+} Path;
 
-extern Allocator globalAlloc ;
-extern Allocator  localAlloc;
-extern Allocator  defaultAlloc;
 
 typedef struct
 {
     int capacity;
     int size;
     char *ptr;
-    Allocator* allocator;
+    Allocator *allocator;
 } GrowingBuffer;
 
 
@@ -71,7 +72,7 @@ Allocator getAllocatorLocalArena();
 Allocator getAllocatorDefault();
 
 void initGrowingBuffer(GrowingBuffer *buffer, int capacity);
-void initGrowingBufferAlloc(GrowingBuffer *buffer, int capacity, Allocator* alloc);
+void initGrowingBufferAlloc(GrowingBuffer *buffer, int capacity, Allocator *alloc);
 
 void appendGrowingBuffer(GrowingBuffer *buffer, char *src, size_t size);
 void increaseCapacityGrowingBuffer(GrowingBuffer *buffer, int amount);
@@ -117,9 +118,9 @@ inline char separator();
 #define PATH_SEP_STR "/"
 #endif
 
-void initPath(Path *path, Allocator* allocator);
-void stringToPath(Path *path, char *strPath, Allocator* allocator);
-void commonRoot(Path *output, Path *path1, Path *path2);
+void initPath(Path *path, Allocator *allocator);
+void stringToPath(Path *path, char *strPath, Allocator *allocator);
+void commonRoot(Path *output, Path *path1, Path *path2, Allocator* allocator);
 void concatenatePath(Path *prefix, Path *rest);
 void pathToStr(Path *path, char *outBuffer);
 void addToPath(Path *path, char *dirname);
@@ -127,7 +128,7 @@ void popFromPath(Path *path);
 void removePrefix(Path *path, Path *prefix);
 void sanitizePath(Path *path);
 int prefixMatchPaths(Path *prefix, Path *path);
-void freePath(Path* path);
+void freePath(Path *path);
 
 enum http_outstream_status sendDataTCP(int connfd, char *chunk, size_t size, size_t *nTotalSent);
 
@@ -138,7 +139,7 @@ int readFromFile(FILE *file, char *chunk, unsigned long size);
 #define MIN(x, y) ((x) < (y) ? (x) : (y))
 #define MAX(x, y) ((x) < (y) ? (y) : (x))
 
-void initCCArr(CC_Array **array_p, Allocator* alloc );
+void initCCArr(CC_Array **array_p, Allocator *alloc);
 extern thread_local CURL *curl;
 
 char *url_encode(char *data, size_t size);

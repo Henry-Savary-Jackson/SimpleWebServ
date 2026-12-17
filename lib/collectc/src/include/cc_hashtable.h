@@ -139,6 +139,7 @@ extern "C"
     size_t cc_hashtable_struct_size();
 
     void cc_hashtable_destroy(CC_HashTable *table);
+   void cc_hashtable_destroy_cb(CC_HashTable *table, void (*t_free)(void* ));
     enum cc_stat cc_hashtable_add(CC_HashTable *table, void *key, void *val);
     enum cc_stat cc_hashtable_get(CC_HashTable *table, void *key, void **out);
     enum cc_stat cc_hashtable_remove(CC_HashTable *table, void *key, void **out);

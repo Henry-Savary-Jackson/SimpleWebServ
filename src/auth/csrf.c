@@ -34,11 +34,11 @@ make_new_csrf:
 Route getCSRFRoute(){
     Route route;
     Path path;
-    stringToPath(&path, "/csrf");
+    stringToPath(&path, "/csrf", &globalAlloc);
     route.handlerObject = NULL;
     initRoute(&route, path);
     chainFilterHandler(&route.handlers[GET], csrfHandler, NULL);
-    route.handlers[GET].cors =(CORSArgs){.allow_credentials=true, .origin="http://localhost:5173"}; // TODO Make config give the origin for each route
+    route.handlers[GET].cors =(CORSArgs){.allow_credentials=true, .origin=ALLOWED_ORIGIN}; // TODO Make config give the origin for each route
     return route;
 }
 

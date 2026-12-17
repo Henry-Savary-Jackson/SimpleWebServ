@@ -55,8 +55,8 @@ enum http_instream_status scanNextRequest(Reactor *reactor, HTTPSocket *socket)
     switch (socket->state)
     {
     case NO_DATA:
-        socket->currentRequest = glbl_custom_alloc(sizeof(HTTPRequest));
-        initHTTPRequest(socket->currentRequest, &socket->stream);
+        socket->currentRequest = defaultAlloc.custom_alloc(sizeof(HTTPRequest));
+        initHTTPRequest(socket->currentRequest, &socket->stream, &defaultAlloc);
         socket->state = FIRST_LINE;
     case FIRST_LINE:
         status = scanFirstLine(socket->currentRequest);
@@ -228,7 +228,7 @@ void handleRequestInQueue(void *args)
 
     char *connect = getHeader(request, CONNECTION_HEADER_NAME);
     socket->keepAlive = (bool)(connect && !strcmp(connect, "keep-alive"));
-    initHTTPResponse(&response, request);
+    initHTTPResponse(&response, request, &localAlloc);
 
     connection.connfd = socket->fd;
     enum http_handler_result fc_result = passRequestToFilterChain(&server.filterChain, request, &response);

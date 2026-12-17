@@ -2,6 +2,7 @@
 #include "cc_hashtable.h"
 #include "http.h"
 #include "server.h"
+#include "utils.h"
 #include <argon2.h>
 #include <auth.h>
 #include <sodium.h>
@@ -41,7 +42,7 @@ Auth auth ;
 
 void initAuth(Auth* auth){
     CC_HashTableConf conf;
-    configureHTTPDictGlobal(&conf);
+    configureHTTPDict(&conf, &globalAlloc );
     cc_hashtable_new_conf(&conf,&auth->users);
 }
 

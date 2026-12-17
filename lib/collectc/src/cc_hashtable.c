@@ -102,7 +102,7 @@ void mem_free_cc_hashtable_conf(void *block, const CC_HashTableConf *conf)
     table_temp.valuePool = conf->valuePool;
     table_temp.mem_free = conf->mem_free;
 
-    return mem_free_cc_hashtable(block,&table_temp);
+    return mem_free_cc_hashtable(block, &table_temp);
 }
 
 
@@ -140,7 +140,7 @@ enum cc_stat cc_hashtable_new(CC_HashTable **out)
  */
 enum cc_stat cc_hashtable_new_conf(CC_HashTableConf const *const conf, CC_HashTable **out)
 {
-    CC_HashTable* table;
+    CC_HashTable *table;
     table = mem_calloc_cc_hashtable_conf(1, sizeof(CC_HashTable), conf);
 
     if (!table)
@@ -210,6 +210,30 @@ void cc_hashtable_destroy(CC_HashTable *table)
         {
             TableEntry *tmp = next->next;
 
+            mem_free_cc_hashtable(next, table);
+            next = tmp;
+        }
+    }
+    mem_free_cc_hashtable(table->buckets, table);
+    mem_free_cc_hashtable(table, table);
+}
+
+void cc_hashtable_destroy_cb(CC_HashTable *table, void (*t_free)(void *))
+{
+    size_t i;
+    for (i = 0; i < table->capacity; i++)
+    {
+        TableEntry *next = table->buckets[i];
+
+        while (next)
+        {
+            TableEntry *tmp = next->next;
+
+            if (tmp)
+            {
+                t_free(tmp->key);
+                t_free(tmp->value);
+            }
             mem_free_cc_hashtable(next, table);
             next = tmp;
         }
