@@ -10,11 +10,27 @@
 #include <sys/types.h>
 #include <utils.h>
 
-void initGrowingBuffer(GrowingBuffer *buffer, int capacity)
-{
+
+Allocator getAllocatorGlobalArena( ){
+    return (Allocator){glbl_custom_alloc, glbl_custom_calloc, glbl_custom_free};
+}
+Allocator getAllocatorLocalArena( ){
+    return (Allocator){custom_alloc, custom_calloc, custom_free};
+}
+Allocator getAllocatorDefault(){
+    return (Allocator){malloc, calloc, free};
+}
+void initAllocatorGlobalArena(Allocator* allocator ){
+    allocator->custom_alloc = glbl_custom_alloc;
+    allocator->custom_calloc = glbl_custom_calloc;
+    allocator->custom_free = glbl_custom_free;
+}
+
+void initGrowingBuffer(GrowingBuffer *buffer, int capacity){
     buffer->capacity = capacity;
     buffer->size = 0;
-    buffer->ptr = custom_alloc(capacity);
+    buffer->allocator = &defaultAlloc;
+    buffer->ptr = buffer->allocator->custom_alloc(capacity);
 }
 void appendGrowingBuffer(GrowingBuffer *buffer, char *src, size_t size)
 {
@@ -36,8 +52,9 @@ void increaseCapacityGrowingBuffer(GrowingBuffer *buffer, int amount)
             buffer->capacity <<= 1;
         } while (buffer->capacity <= newSize);
 
-        char *new_ptr = custom_alloc(buffer->capacity);
+        char *new_ptr = buffer->allocator->custom_alloc(buffer->capacity);
         memcpy(new_ptr, buffer->ptr, buffer->size);
+        buffer->allocator->custom_free(buffer->ptr);
         buffer->ptr = new_ptr;
     }
 }
@@ -46,6 +63,9 @@ void resetGrowingBuffer(GrowingBuffer* buffer){
     buffer->size = 0;
 }
 
+void freeGrowingBuffer(GrowingBuffer* buffer){
+    buffer->allocator->custom_free(buffer->ptr);
+}
 
 void initString(String *s)
 {
@@ -134,11 +154,11 @@ void strToLower(char * str, char** out ){
 }
 
 
-void initCCArr(CC_Array ** array_p){
+void initCCArr(CC_Array ** array_p, Allocator* alloc){
     CC_ArrayConf conf;
     cc_array_conf_init(&conf);
-    conf.mem_alloc = custom_alloc;
-    conf.mem_calloc = custom_calloc;
-    conf.mem_free = custom_free;
+    conf.mem_alloc = alloc->custom_alloc;
+    conf.mem_calloc = alloc->custom_calloc;
+    conf.mem_free = alloc->custom_free;
     cc_array_new_conf(&conf, array_p);
 }

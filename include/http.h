@@ -177,6 +177,7 @@ typedef struct
 } HTTPStream;
 
 void initHTTPStream(HTTPStream *stream, int connfd);
+void freeHTTPStream(HTTPStream *stream);
 enum http_instream_status consumeUntilLineFeed(HTTPStream *stream);
 enum http_instream_status readLine(HTTPStream *stream, int *lineLength, char **output);
 enum http_instream_status consumeBody(HTTPStream *stream, char **out, int contentLength);
@@ -239,8 +240,7 @@ void freeHTTPRequest(HTTPRequest *request);
 void freeHTTPResponse(HTTPResponse *response);
 
 
-void configureHTTPDict(CC_HashTableConf *conf);
-void configureHTTPDictGlobal(CC_HashTableConf *conf);
+void configureHTTPDict(CC_HashTableConf *conf, Allocator* alloc);
 void setRequest(HTTPResponse *resp, HTTPRequest *resq);
 char *getValueDict(CC_HashTable *dict, char *key);
 CC_Deque *getValuesDict(CC_HashTable *dict, char *key);

@@ -83,7 +83,7 @@ enum http_instream_status scanFirstLine(HTTPRequest *request)
 
     if (count != 3)
     {
-        return -1;
+        return RECV_ERROR;
     }
     count = sscanf(location, "%[^?]?%s", uri, queryParams);
     if (count >= 2)
@@ -92,7 +92,7 @@ enum http_instream_status scanFirstLine(HTTPRequest *request)
         int result = parseQueryParameters(queryParams, request);
         if (result)
         {
-            return -1;
+            return RECV_ERROR;
         }
     }
     request->method = HTTP_METHOD(method);

@@ -36,7 +36,7 @@ int readFile(char *path, HTTPRequest *request, HTTPResponse *response, void *han
     const int FS_CHUNK_SIZE = 1 << 12;
 
     GrowingBuffer bufferBody;
-    initGrowingBuffer(&bufferBody, HTTP_STREAM_INIT_BUFFER);
+    initGrowingBufferAlloc(&bufferBody, HTTP_STREAM_INIT_BUFFER, &localAlloc );
 
 
     char chunk[FS_CHUNK_SIZE];

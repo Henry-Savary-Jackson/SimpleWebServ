@@ -15,12 +15,12 @@ extern thread_local Arena arena ;
 void* custom_alloc(size_t size);
 void* custom_calloc(size_t blocks,size_t size);
 void custom_free(void* ptr);
-char* custom_strdup(char* str);
+char* custom_strdup(const char* str);
 
 void* glbl_custom_alloc(size_t size);
 void* glbl_custom_calloc(size_t blocks,size_t size);
 void glbl_custom_free(void* ptr);
-char* glbl_custom_strdup(char* str);
+char* glbl_custom_strdup(const char* str);
 
 typedef struct
 {

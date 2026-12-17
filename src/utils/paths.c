@@ -7,20 +7,20 @@
 #include <linux/limits.h>
 #include <string.h>
 
-void initPath(Path *path)
+void initPath(Path *path, Allocator* allocator)
 {
     path->isRoot = false;
     CC_DequeConf conf;
     cc_deque_conf_init(&conf);
-    conf.mem_alloc = custom_alloc;
-    conf.mem_calloc = custom_calloc;
-    conf.mem_free = custom_free;
+    conf.mem_alloc = allocator->custom_alloc;
+    conf.mem_calloc = allocator->custom_calloc;
+    conf.mem_free = allocator->custom_free;
     cc_deque_new_conf(&conf, &path->directories);
 }
 
-void stringToPath(Path *path, char *strPath)
+void stringToPath(Path *path, char *strPath, Allocator* allocator)
 {
-    initPath(path);
+    initPath(path, allocator);
     char currentDir[PATH_MAX];
     int strIndex = 0;
     int dirWriteIndex = 0;
@@ -172,4 +172,8 @@ int prefixMatchPaths(Path *prefix, Path *path)
     }
 
     return commonSize;
+}
+
+void freePath(Path* path){
+    cc_deque_destroy(path->directories);
 }

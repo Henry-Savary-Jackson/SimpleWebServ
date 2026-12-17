@@ -183,12 +183,18 @@ enum http_instream_status receiveData(HTTPStream *stream)
             return WAITING_FOR_DATA;
             // cant do in swithc due to duplicate values on my system but potentiall different on others
         }
+        if (nWritten == 0){
+            printf("Orderly shutdown:%d" , stream->connfd);
+            fflush(stdout);
+            return RECV_ERROR;
+        }
         switch (errno)
         {
         case EINTR:
             continue;
         default:
-            // some other exception aside fron intterupt from signal handling
+            // some other exceptsocket.ion aside fron intterupt from signal handling
+            perror("recv error");
             return RECV_ERROR;
         }
     }
@@ -198,27 +204,16 @@ enum http_instream_status receiveData(HTTPStream *stream)
     return RECV_SUCCESS;
 }
 
-void configureHTTPDict(CC_HashTableConf *conf)
+void configureHTTPDict(CC_HashTableConf *conf, Allocator* alloc)
 {
     cc_hashtable_conf_init(conf);
     conf->key_length = KEY_LENGTH_VARIABLE;
     conf->hash = STRING_HASH;
     conf->key_compare = CC_CMP_STRING;
-    conf->mem_alloc = custom_alloc;
-    conf->mem_calloc = custom_calloc;
-    conf->mem_free = custom_free;
+    conf->mem_alloc = alloc.custom_alloc;
+    conf->mem_calloc = alloc.custom_calloc;
+    conf->mem_free = alloc.custom_free;
 }
-void configureHTTPDictGlobal(CC_HashTableConf *conf)
-{
-    cc_hashtable_conf_init(conf);
-    conf->key_length = KEY_LENGTH_VARIABLE;
-    conf->hash = STRING_HASH;
-    conf->key_compare = CC_CMP_STRING;
-    conf->mem_alloc = glbl_custom_alloc;
-    conf->mem_calloc = glbl_custom_calloc;
-    conf->mem_free = glbl_custom_free;
-}
-
 
 int initHTTPRequest(HTTPRequest *request, HTTPStream *stream)
 {
@@ -226,14 +221,14 @@ int initHTTPRequest(HTTPRequest *request, HTTPStream *stream)
     request->uri = NULL;
     request->version = NULL;
     request->contentLength = 0;
-    initGrowingBuffer(&request->bodyBuffer, 128);
+    initGrowingBuffer(&request->bodyBuffer, 1024);
     request->transferEncoding = IDENTITY_ENCODING;
     request->contentEncoding = IDENTITY_ENCODING;
     request->inputStream = stream;
     initPath(&request->uriPath);
 
     CC_HashTableConf htConf;
-    configureHTTPDict(&htConf);
+    configureHTTPDict(&htConf, &defaultAlloc);
 
     enum cc_stat result = cc_hashtable_new_conf(&htConf, &request->headers);
     if (result != CC_OK)
@@ -256,7 +251,12 @@ int initHTTPRequest(HTTPRequest *request, HTTPStream *stream)
 
 void freeHTTPRequest(HTTPRequest *request)
 {
-    // cc_dynamic_pool_destroy(request->pool);
+    freeGrowingBuffer(&request->bodyBuffer);
+    cc_hashtable_destroy(request->cookies);
+    cc_hashtable_destroy(request->urlParams);
+    cc_hashtable_destroy(request->headers);
+    freePath(&request->uriPath);
+    free(request);
 }
 
 int initHTTPResponse(HTTPResponse *response, HTTPRequest *request)
@@ -275,7 +275,7 @@ int initHTTPResponse(HTTPResponse *response, HTTPRequest *request)
     response->sentIndex = 0;
 
     CC_HashTableConf htConf;
-    configureHTTPDict(&htConf);
+    configureHTTPDict(&htConf, &localAlloc);
 
     enum cc_stat result = cc_hashtable_new_conf(&htConf, &response->headers);
     if (result != CC_OK)
@@ -308,6 +308,8 @@ void setResponseBody(HTTPResponse *response, char *buffer, size_t contentLength)
 void freeHTTPResponse(HTTPResponse *response)
 {
     // cc_dynamic_pool_destroy(response->pool);
+    cc_hashtable_destroy(response->cookies);
+    cc_hashtable_destroy(response->headers);
 }
 void setRequest(HTTPResponse *resp, HTTPRequest *resq)
 {
@@ -408,4 +410,9 @@ int makeSuccessEmpty(HTTPResponse *response)
     response->body = NULL;
     response->contentType = "text/plain";
     return 0;
+}
+
+void freeHTTPStream(HTTPStream *stream){
+    freeGrowingBuffer(&stream->inBuffer);
+    freeGrowingBuffer(&stream->outBuffer);
 }

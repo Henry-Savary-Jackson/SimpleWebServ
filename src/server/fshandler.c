@@ -420,7 +420,7 @@ int handleGETRanged(FILE *openedFile,
 {
     int ret = 0;
     CC_Array *listRanges;
-    initCCArr(&listRanges);
+    initCCArr(&listRanges, &localAlloc);
 
 
     ret = decodeRanges(rangeStr, file_stat, listRanges);
