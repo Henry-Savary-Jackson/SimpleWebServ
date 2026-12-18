@@ -44,7 +44,7 @@ typedef struct
 
     Reactor* reactor;
 
-    atomic_int refCount;
+    int refCount;
 
 
 } HTTPSocket;

@@ -110,6 +110,7 @@ int read_handler(Reactor *reactor, HTTPSocket *socket)
     {
         pthread_cond_wait(&socket->isReadingCondition, &socket->readMutex);
     }
+    acquireSocket(socket);
 
     socket->isReading = true;
     HTTPRequest *finalizedRequest = NULL;
@@ -117,21 +118,23 @@ int read_handler(Reactor *reactor, HTTPSocket *socket)
     while (status != WAITING_FOR_DATA && status != RECV_ERROR)
     {
         status = scanNextRequest(reactor, socket);
-        if (status == RECV_ERROR){
+        if (status == RECV_ERROR)
+        {
             printf("RECV ERROR %d\n", socket->fd);
             fflush(stdout);
         }
     }
-    if (status == RECV_ERROR){
+    if (status == RECV_ERROR)
+    {
         int i = 0;
     }
 
-    pthread_mutex_unlock(&socket->readMutex);
 
     socket->isReading = false;
     pthread_cond_broadcast(&socket->isReadingCondition);
 
     pthread_mutex_unlock(&socket->readMutex);
+    releaseSocket(socket);
 
 
     return 0;
@@ -145,6 +148,7 @@ int write_handler(Reactor *reactor, HTTPSocket *socket)
     {
         pthread_cond_wait(&socket->isWritingCondition, &socket->writeMutex);
     }
+    acquireSocket(socket);
     size_t offset = socket->stream.sendoffset;
     size_t size = socket->stream.outBuffer.size - offset;
     size_t nSent = 0;
@@ -158,6 +162,7 @@ int write_handler(Reactor *reactor, HTTPSocket *socket)
     pthread_cond_broadcast(&socket->isWritingCondition);
 
     pthread_mutex_unlock(&socket->writeMutex);
+    releaseSocket(socket);
 
     return status == SEND_ERROR ? -1 : 0;
 }
@@ -249,7 +254,8 @@ finish:
         int u = 0;
     }
 
-    if (request){
+    if (request)
+    {
 
         freeHTTPRequest(request);
     }
@@ -278,7 +284,6 @@ void *reactorEventCallback(void *arg)
         return NULL;
     }
 
-    acquireSocket(socket);
     pthread_t self = pthread_self();
     if (args->event->events & EPOLLIN)
     {
@@ -295,17 +300,20 @@ void *reactorEventCallback(void *arg)
         {
             pthread_cond_wait(&socket->isWritingCondition, &socket->writeMutex);
         }
+        acquireSocket(socket);
         closeSocket(socket);
         pthread_mutex_unlock(&socket->writeMutex);
+        releaseSocket(socket);
         // releaseSocket(socket);
-    } else if (args->event->events & EPOLLOUT)
+    }
+    else if (args->event->events & EPOLLOUT)
     {
         // printf("%zu WRITE \n", self);
         // fflush(stdout);
         write_handler(args->reactor, socket);
     }
 
-    releaseSocket(socket);
+    // releaseSocket(socket);
     arena_reset(&arena);
     return NULL;
 }
@@ -329,7 +337,7 @@ int initHTTPSocket(HTTPSocket *socket, int socketfd, Reactor *reactor)
     conf.mem_alloc = glbl_custom_alloc;
     conf.mem_calloc = glbl_custom_calloc;
     conf.mem_free = glbl_custom_free;
-    atomic_store(&socket->refCount, 0);
+    socket->refCount = 0;
     enum cc_stat stat = cc_queue_new_conf(&conf, &socket->requestQueue);
     if (stat != CC_OK)
     {
@@ -373,27 +381,40 @@ int initReactor(Reactor *reactor, Server *server, int epollfd)
 
 void acquireSocket(HTTPSocket *socket)
 {
-    atomic_fetch_add((atomic_int *)&socket->refCount, 1);
+    // pthread_mutex_lock(&socket->readMutex);
+
+    // while (socket->isReading)
+    // {
+    //     pthread_cond_wait(&socket->isReadingCondition, &socket->readMutex);
+    // }
+    // socket->isReading = true;
+    socket->refCount ++;
+
+    // socket->isReading = false;
+
+    // pthread_mutex_unlock(&socket->readMutex);
+
 }
 
-void releaseSocket( HTTPSocket *socket)
+void releaseSocket(HTTPSocket *socket)
 {
-    // pthread_mutex_t* mut = &socket->writeMutex;
-    // pthread_mutex_lock(mut);
+    pthread_mutex_t *mut = &socket->readMutex;
+    pthread_mutex_lock(mut);
 
-    // // while (socket->isWriting)
-    // // {
-    // //     pthread_cond_wait(&socket->isReadingCondition,mut);
-    // // }
-    // // socket->isWriting = true;
+    while (socket->isReading)
+    {
+        pthread_cond_wait(&socket->isReadingCondition, mut);
+    }
+    socket->isReading = true;
+    socket->refCount--;
 
-    // int refCount =atomic_fetch_sub((atomic_int *)&socket->refCount, 1);
-    // if (refCount <= 1 && !socket->keepAlive && socket->stream.sendoffset >= socket->stream.outBuffer.size)
-    // {
-    //     free((void*)socket);
-    // }else{
-    //     // socket->isWriting = false;
-    //     // pthread_mutex_unlock(mut);
-
-    // }
+    if (socket->refCount <= 0 && !socket->keepAlive && socket->stream.sendoffset >= socket->stream.outBuffer.size)
+    {
+        free((void *)socket);
+    }
+    else
+    {
+        socket->isReading = false;
+        pthread_mutex_unlock(mut);
+    }
 }
