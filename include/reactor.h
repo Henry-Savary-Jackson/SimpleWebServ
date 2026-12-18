@@ -44,13 +44,14 @@ typedef struct
 
     Reactor* reactor;
 
-    int refCount;
+    atomic_int refCount;
 
+    Allocator* allocator;
 
 } HTTPSocket;
 
 int initReactor(Reactor* reactor, Server* server, int epollfd);
-int initHTTPSocket(HTTPSocket* socket, int socketfd, Reactor* reactor);
+int initHTTPSocket(HTTPSocket* socket, int socketfd, Reactor* reactor, Allocator* allocator);
 
 int read_handler(Reactor* reactor, HTTPSocket* socket);
 int write_handler(Reactor* reactor, HTTPSocket* socket);

@@ -76,14 +76,13 @@ const char *http_content_type_arr[HTTP_NUM_SUPPORTED_CONTENT_TYPE + 1] = {
     TEXT_PLAIN_VALUE,
 };
 
-#define HTTP_REQUEST_INIT 4096
-
-void initHTTPStream(HTTPStream *stream, int connfd)
+void initHTTPStream(HTTPStream *stream, int connfd, Allocator* allocator)
 {
     stream->connfd = connfd;
     stream->tokenIndex = 0;
-    initGrowingBuffer(&stream->inBuffer, HTTP_STREAM_INIT_BUFFER);
-    initGrowingBuffer(&stream->outBuffer, HTTP_STREAM_INIT_BUFFER);
+    stream->allocator = allocator;
+    initGrowingBufferAlloc(&stream->inBuffer, HTTP_STREAM_INIT_BUFFER , allocator );
+    initGrowingBufferAlloc(&stream->outBuffer, HTTP_STREAM_INIT_BUFFER, allocator);
     stream->consumedoffset = 0;
     stream->sendoffset = 0;
     stream->readHead = 0;

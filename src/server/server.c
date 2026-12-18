@@ -249,14 +249,27 @@ void launch(Server *server)
                 continue;
             }
 
+
             pthread_t *thread = glbl_custom_alloc(sizeof(pthread_t)); // TODO avoid memory accumulation (minor)
             struct
             {
                 Reactor *reactor;
-                struct epoll_event *event;
-            } *arg = glbl_custom_alloc(sizeof(reactor) + sizeof(struct epoll_event *));
-            arg->event = &events[i];
+                struct epoll_event event;
+                HTTPSocket* socket;
+            } *arg = malloc(sizeof(reactor) + sizeof(struct epoll_event *));
+            arg->event = events[i];
             arg->reactor = &reactor;
+
+            enum cc_stat ret = cc_hashtable_get(arg->reactor->fdToHTTPSocket, &arg->event.data.fd, (void **)&arg->socket);
+            if (ret != CC_OK)
+            {
+                perror("unable to find socket!");
+                continue;
+            }
+            if (arg->event.events & EPOLLRDHUP){
+                cc_hashtable_remove(arg->socket->reactor->fdToHTTPSocket, &arg->socket->fd, NULL);
+            }
+            acquireSocket(arg->socket);
             pthread_create(thread, NULL, reactorEventCallback, arg);
         }
     }

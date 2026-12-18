@@ -174,9 +174,11 @@ typedef struct
 
     enum http_chunk_state chunkState;
 
+    Allocator* allocator;
 } HTTPStream;
 
-void initHTTPStream(HTTPStream *stream, int connfd);
+
+void initHTTPStream(HTTPStream *stream, int connfd, Allocator* allocator);
 void freeHTTPStream(HTTPStream *stream);
 enum http_instream_status consumeUntilLineFeed(HTTPStream *stream);
 enum http_instream_status readLine(HTTPStream *stream, int *lineLength, char **output);
